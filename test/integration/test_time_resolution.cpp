@@ -191,6 +191,189 @@ TEST_CASE("Time: Tsunami arrival_time unix=0 with report_unix=0") {
     CHECK(tsunami->entries[0].arrival_time.minute == 40);
     CHECK(tsunami->entries[0].arrival_time.unix_time == 0);
 }
+
+// 報告時刻の DHM が不正でも、受信機の時計があれば津波の到着時刻が決まる。
+TEST_CASE("Time: Tsunami arrival time comes from the receiver clock when the report time is invalid") {
+    // given: 報告時刻の day が 0（不正）、受信機の時計は 2024-01-01 00:00 UTC
+    uint8_t bits[32];
+    beginMt43Frame(bits, /*category=*/5, /*month=*/0, /*day=*/0, /*hour=*/7, /*minute=*/22);
+    setBits(bits, 80, 4, 3);                                                     // 大津波警報
+    putTsunamiEntry(bits, 0, arrivalRaw(/*next_day=*/1, 8, 0), /*height=*/1, /*region=*/100);
+    finishFrame(bits);
+    const uint32_t report_unix = utcUnix(2024, 1, 1, 0, 0);
+
+    // when
+    Message msg;
+    REQUIRE(decodeMt43Bits(bits, msg, report_unix));
+
+    // given: 報告時刻は解決できていない
+    const Mt43Data* mt43 = msg.getMt43();
+    REQUIRE(mt43 != nullptr);
+    REQUIRE(mt43->event_time.unix_time == 0);
+
+    // then: 到着時刻は時計の翌日 08:00
+    const TsunamiData* tsunami = mt43->getTsunami();
+    REQUIRE(tsunami != nullptr);
+    REQUIRE(tsunami->count == 1);
+    const TimeFields& arrival = tsunami->entries[0].arrival_time;
+    CHECK(arrival.unix_time == utcUnix(2024, 1, 2, 8, 0));
+    CHECK(arrival.hour == 8);
+    CHECK(arrival.minute == 0);
+}
+#endif // AZARAC_ENABLE_TSUNAMI
+
+#if (AZARAC_ENABLE_NW_PAC_TSUNAMI)
+TEST_CASE("Time: NW Pacific tsunami arrival time comes from the receiver clock when the report time is invalid") {
+    // given: 報告時刻の day が 0（不正）、受信機の時計は 2024-01-01 00:00 UTC
+    uint8_t bits[32];
+    beginMt43Frame(bits, /*category=*/6, /*month=*/0, /*day=*/0, /*hour=*/7, /*minute=*/22);
+    setBits(bits, 53, 3, 2);                                                     // 津波発生の可能性
+    putNwPacEntry(bits, 0, arrivalRaw(/*next_day=*/0, 9, 30), /*height=*/5, /*region=*/10);
+    finishFrame(bits);
+    const uint32_t report_unix = utcUnix(2024, 1, 1, 0, 0);
+
+    // when
+    Message msg;
+    REQUIRE(decodeMt43Bits(bits, msg, report_unix));
+
+    // given: 報告時刻は解決できていない
+    const Mt43Data* mt43 = msg.getMt43();
+    REQUIRE(mt43 != nullptr);
+    REQUIRE(mt43->event_time.unix_time == 0);
+
+    // then: 到着時刻は時計の当日 09:30
+    const NwPacTsunamiData* nw_pac = mt43->getNwPac();
+    REQUIRE(nw_pac != nullptr);
+    REQUIRE(nw_pac->count == 1);
+    const TimeFields& arrival = nw_pac->entries[0].arrival_time;
+    CHECK(arrival.unix_time == utcUnix(2024, 1, 1, 9, 30));
+    CHECK(arrival.hour == 9);
+    CHECK(arrival.minute == 30);
+}
+#endif // AZARAC_ENABLE_NW_PAC_TSUNAMI
+
+#if (AZARAC_ENABLE_TSUNAMI)
+// 同値分割: Ta の 12 bit 全 4,096 通りが、仕様どおりの到着時刻になる。
+// 「情報なし(0)」「時分が範囲外」「時計が無い」「時計がある」の 4 クラスを全数で押さえる。
+TEST_CASE("Time: tsunami arrival time follows every 12-bit field value") {
+    const uint32_t known_clock = utcUnix(2024, 1, 1, 0, 0);
+    const uint32_t clocks[2] = {0u, known_clock};
+
+    for (uint32_t raw = 0; raw < 4096; ++raw) {
+        uint8_t bits[32];
+        beginMt43Frame(bits, /*category=*/5, 0, 0, 7, 22);
+        putTsunamiEntry(bits, 0, static_cast<uint16_t>(raw), /*height=*/1, /*region=*/100);
+        finishFrame(bits);
+
+        const uint32_t next_day = (raw >> 11) & 0x1u;
+        const uint32_t hour     = (raw >> 6) & 0x1Fu;
+        const uint32_t minute   = raw & 0x3Fu;
+        const bool representable = (raw != 0 && hour <= 23 && minute <= 59);
+
+        for (int i = 0; i < 2; ++i) {
+            CAPTURE(raw);
+            CAPTURE(clocks[i]);
+            Message msg;
+            REQUIRE(decodeMt43Bits(bits, msg, clocks[i]));
+            const Mt43Data* mt43 = msg.getMt43();
+            REQUIRE(mt43 != nullptr);
+            const TsunamiData* tsunami = mt43->getTsunami();
+            REQUIRE(tsunami != nullptr);
+            REQUIRE(tsunami->count == 1);
+            const TimeFields& arrival = tsunami->entries[0].arrival_time;
+
+            if (!representable) {
+                // 0 は「情報なし」、範囲外の時分は未解決なので、時計の有無によらず全 0
+                CHECK((arrival.unix_time == 0 && arrival.hour == 0 && arrival.minute == 0));
+            } else if (clocks[i] == 0) {
+                // 時計が無ければ日付は決まらないが、時分は電文どおり
+                CHECK(arrival.unix_time == 0);
+                CHECK(arrival.hour == hour);
+                CHECK(arrival.minute == minute);
+            } else {
+                CHECK(arrival.unix_time == utcUnix(2024, 1, 1 + next_day, hour, minute));
+                CHECK(arrival.hour == hour);
+                CHECK(arrival.minute == minute);
+            }
+        }
+    }
+}
+
+TEST_CASE("Time: tsunami arrival time accepts the last valid hour and minute") {
+    struct Case { uint16_t raw; uint32_t expected; const char* name; };
+    const Case cases[] = {
+        {arrivalRaw(0, 23, 59), utcUnix(2024, 1, 1, 23, 59), "same day 23:59"},
+        {arrivalRaw(1, 23, 59), utcUnix(2024, 1, 2, 23, 59), "next day 23:59"},
+        {arrivalRaw(0, 24,  0), 0u,                          "hour 24 is out of range"},
+        {arrivalRaw(0,  0, 60), 0u,                          "minute 60 is out of range"},
+    };
+    const uint32_t report_unix = utcUnix(2024, 1, 1, 0, 0);
+
+    for (const Case& c : cases) {
+        CAPTURE(c.name);
+        uint8_t bits[32];
+        beginMt43Frame(bits, /*category=*/5, 0, 0, 7, 22);
+        putTsunamiEntry(bits, 0, c.raw, /*height=*/1, /*region=*/100);
+        finishFrame(bits);
+
+        Message msg;
+        REQUIRE(decodeMt43Bits(bits, msg, report_unix));
+        const Mt43Data* mt43 = msg.getMt43();
+        REQUIRE(mt43 != nullptr);
+        const TsunamiData* tsunami = mt43->getTsunami();
+        REQUIRE(tsunami != nullptr);
+        REQUIRE(tsunami->count == 1);
+        CHECK(tsunami->entries[0].arrival_time.unix_time == c.expected);
+    }
+}
+
+TEST_CASE("Time: tsunami arrival time crosses month and year boundaries") {
+    // nextday は「翌日」であって「24 時間後」ではない（暦の上で次の日、時分は電文の値）。
+    struct Case { uint32_t report_unix; uint32_t expected; const char* name; };
+    const Case cases[] = {
+        {utcUnix(2024, 1, 31, 23, 0), utcUnix(2024, 2, 1, 0, 30),  "Jan 31 -> Feb 1"},
+        {utcUnix(2024, 12, 31, 23, 0), utcUnix(2025, 1, 1, 0, 30),  "Dec 31 -> Jan 1"},
+        {utcUnix(2024, 2, 28, 23, 0), utcUnix(2024, 2, 29, 0, 30),  "Feb 28 -> leap day"},
+    };
+
+    for (const Case& c : cases) {
+        CAPTURE(c.name);
+        uint8_t bits[32];
+        beginMt43Frame(bits, /*category=*/5, 0, 0, 7, 22);
+        putTsunamiEntry(bits, 0, arrivalRaw(/*next_day=*/1, 0, 30), /*height=*/1, /*region=*/100);
+        finishFrame(bits);
+
+        Message msg;
+        REQUIRE(decodeMt43Bits(bits, msg, c.report_unix));
+        const Mt43Data* mt43 = msg.getMt43();
+        REQUIRE(mt43 != nullptr);
+        const TsunamiData* tsunami = mt43->getTsunami();
+        REQUIRE(tsunami != nullptr);
+        REQUIRE(tsunami->count == 1);
+        CHECK(tsunami->entries[0].arrival_time.unix_time == c.expected);
+    }
+}
+
+TEST_CASE("Time: tsunami arrival time keeps clock fields when the receiver clock is unknown") {
+    uint8_t bits[32];
+    beginMt43Frame(bits, /*category=*/5, 0, 0, 7, 22);
+    putTsunamiEntry(bits, 0, arrivalRaw(/*next_day=*/1, 9, 30), /*height=*/1, /*region=*/100);
+    finishFrame(bits);
+
+    Message msg;
+    REQUIRE(decodeMt43Bits(bits, msg, /*report_unix=*/0));
+    const Mt43Data* mt43 = msg.getMt43();
+    REQUIRE(mt43 != nullptr);
+    const TsunamiData* tsunami = mt43->getTsunami();
+    REQUIRE(tsunami != nullptr);
+    REQUIRE(tsunami->count == 1);
+    const TimeFields& arrival = tsunami->entries[0].arrival_time;
+    CHECK(arrival.unix_time == 0);
+    CHECK(arrival.month == 0);
+    CHECK(arrival.day == 0);
+    CHECK(arrival.hour == 9);
+    CHECK(arrival.minute == 30);
+}
 #endif // AZARAC_ENABLE_TSUNAMI
 
 #if (AZARAC_ENABLE_DCX_CAMF)
