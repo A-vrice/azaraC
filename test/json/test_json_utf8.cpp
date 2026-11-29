@@ -175,28 +175,14 @@ TEST_CASE("UTF-8: Nankai aggregated text with invalid bytes serializes to valid 
     CHECK(value.find("\xEF\xBF\xBD") != std::string::npos);   // 0xFF と切断シーケンスが置換された
 }
 
-TEST_CASE("JsonWriter: exact UTF-8 boundary codepoints and control char 0x1F vs 0x20") {
-    auto encodeStr = [](const char* data, size_t len) -> std::string {
-        StringPrint sp;
-        internal::writeStrUtf8(sp, std::string_view(data, len));
-        return sp.str();
-    };
+#endif // AZARAC_ENABLE_NANKAI
 
-    // 制御文字境界: writeStrUtf8 と writeStr の両方で 0x1F はエスケープ、0x20 (空白) はそのまま
-    CHECK(encodeStr("\x1F", 1) == "\"\\u001F\"");
-    CHECK(encodeStr(" ", 1) == "\" \"");
+TEST_CASE("JsonWriter: exact UTF-8 boundary codepoints and control char 0x1F vs 0x20") {
+    // 制御文字境界: writeStr で 0x1F はエスケープ、0x20 (空白) はそのまま
     {
         StringPrint sp;
         internal::writeStr(sp, std::string_view("\x1F ", 2));
         CHECK(sp.str() == "\"\\u001F \"");
-    }
-
-    // 末尾が NUL でないバッファでも len 境界で安全に打ち切ること (L92/L100 境界)
-    {
-        const char buf_e0[2] = {static_cast<char>(0xE0), static_cast<char>(0xA0)};
-        CHECK(encodeStr(buf_e0, 1) == "\"\xEF\xBF\xBD\"");
-        const char buf_f0[2] = {static_cast<char>(0xF0), static_cast<char>(0x90)};
-        CHECK(encodeStr(buf_f0, 1) == "\"\xEF\xBF\xBD\"");
     }
 
     // FlashString::azarac_utf8_trim_len の 1..4 バイト境界・不正先頭バイト・切り詰め
@@ -211,6 +197,25 @@ TEST_CASE("JsonWriter: exact UTF-8 boundary codepoints and control char 0x1F vs 
         // 4 バイト文字の前に ASCII 2 文字 + 末尾切り詰め
         const char prefix_emoji[5] = {'a', 'b', static_cast<char>(0xF0), static_cast<char>(0x9F), static_cast<char>(0x98)};
         CHECK(azaraC::def::azarac_utf8_trim_len(prefix_emoji, 5) == 2);
+    }
+
+#if AZARAC_ENABLE_NANKAI
+    auto encodeStr = [](const char* data, size_t len) -> std::string {
+        StringPrint sp;
+        internal::writeStrUtf8(sp, std::string_view(data, len));
+        return sp.str();
+    };
+
+    // 制御文字境界: writeStrUtf8 で 0x1F はエスケープ、0x20 (空白) はそのまま
+    CHECK(encodeStr("\x1F", 1) == "\"\\u001F\"");
+    CHECK(encodeStr(" ", 1) == "\" \"");
+
+    // 末尾が NUL でないバッファでも len 境界で安全に打ち切ること (L92/L100 境界)
+    {
+        const char buf_e0[2] = {static_cast<char>(0xE0), static_cast<char>(0xA0)};
+        CHECK(encodeStr(buf_e0, 1) == "\"\xEF\xBF\xBD\"");
+        const char buf_f0[2] = {static_cast<char>(0xF0), static_cast<char>(0x90)};
+        CHECK(encodeStr(buf_f0, 1) == "\"\xEF\xBF\xBD\"");
     }
 
     // 2 バイト境界: C2 80 (U+0080) と DF BF (U+07FF) は有効
@@ -235,6 +240,5 @@ TEST_CASE("JsonWriter: exact UTF-8 boundary codepoints and control char 0x1F vs 
     // 1 バイトのみの切断先頭バイト (n == 1)
     CHECK(encodeStr("\xE0", 1) == "\"\xEF\xBF\xBD\"");
     CHECK(encodeStr("\xF0", 1) == "\"\xEF\xBF\xBD\"");
-}
-
 #endif // AZARAC_ENABLE_NANKAI
+}

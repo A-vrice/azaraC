@@ -4,6 +4,7 @@
 #include "../src/internal/PrintShim.h"
 #include "../src/json/JsonWriter.h"
 #include "../test_helpers.h"
+#include "JsonCheck.h"
 #include "doctest.h"
 #include <cstring>
 #include <string>
@@ -1910,7 +1911,10 @@ TEST_CASE("JSON: QZQSM multi-element arrays, EEW multi-byte regions, and 23:59 a
     auto serializeMsg = [](const Message& m) -> std::string {
         StringPrint sp;
         internal::JsonSerializer::serialize(m, sp);
-        return sp.str();
+        std::string out = sp.str();
+        JsonCheck jc(out);
+        CHECK_MESSAGE(jc.run(), jc.error());
+        return out;
     };
     (void)serializeMsg;
 

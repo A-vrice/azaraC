@@ -60,5 +60,5 @@ TEST_CASE("Parser clock: exact rollback tolerance boundary (1000ms kept, 1001ms 
 
     // 1001ms の巻き戻しは許容超過（履歴破棄・新時刻採用）
     CHECK(Access::observe(parser, 8999) == 8999);
-    CHECK_FALSE(Access::seen(parser, 8999, 60000));
+    CHECK_FALSE(Access::seen(parser, 10000, 60000));
 }
