@@ -718,8 +718,10 @@ TEST_CASE("UBX: Mixed gnssId stream preserves QZSS") {
     struct TestFrame { uint8_t gnssId; bool expect; uint8_t expected_svid; };
     const TestFrame frames[] = {
         {0, false, 0},    // GPS
+        {2, false, 0},    // Galileo
         {5, true, 184},   // QZSS svId=2 -> PRN184
         {6, false, 0},    // GLONASS
+        {7, false, 0},    // 未定義 ID
         {5, true, 185},   // QZSS svId=3 -> PRN185
     };
 

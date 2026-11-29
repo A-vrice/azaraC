@@ -28,6 +28,7 @@ TEST_CASE("decodeEEW: 基本的なEEWメッセージのデコード") {
 
     setBits(bits, 53, 9, 100);      // notification 1
     setBits(bits, 62, 9, 200);      // notification 2
+    setBits(bits, 71, 9, 300);      // notification 3
 
     setBits(bits, 80, 5, 15);       // day = 15
     setBits(bits, 85, 5, 10);       // hour = 10
@@ -57,9 +58,10 @@ TEST_CASE("decodeEEW: 基本的なEEWメッセージのデコード") {
     REQUIRE(eew != nullptr);
     CHECK(eew->long_period_lower == 3);
     CHECK(eew->long_period_upper == 5);
-    CHECK(eew->notification_count == 2);
+    CHECK(eew->notification_count == 3);
     CHECK(eew->notification[0] == 100);
     CHECK(eew->notification[1] == 200);
+    CHECK(eew->notification[2] == 300);
     CHECK(eew->quake_time.day == 15);
     CHECK(eew->quake_time.hour == 10);
     CHECK(eew->quake_time.minute == 30);

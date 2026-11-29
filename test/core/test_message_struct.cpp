@@ -696,18 +696,26 @@ TEST_CASE("Mt43Data: コピーコンストラクタ - 深いコピー") {
 #if (AZARAC_ENABLE_EEW) && (AZARAC_ENABLE_TYPHOON)
 TEST_CASE("Mt43Data: コピー代入演算子 - 代入先の元データが破棄される") {
     Mt43Data eew;
+    eew.report_classification = 1;
+    eew.disaster_category = 1;
     eew.initAs<EewData>();
     Mt43Data typhoon;
+    typhoon.report_classification = 2;
+    typhoon.disaster_category = 9;
     typhoon.initAs<TyphoonData>();
     setSentinel(typhoon);
 
     eew = typhoon;
+    CHECK(eew.report_classification == 2);
+    CHECK(eew.disaster_category == 9);
     CHECK(eew.active_type == Mt43Data::ActiveType::Typhoon);
     CHECK(eew.getTyphoon() != nullptr);
     checkSentinel(eew);
     CHECK(eew.getEew() == nullptr);  // 型が変わったので nullptr
 
     eew = eew;
+    CHECK(eew.report_classification == 2);
+    CHECK(eew.disaster_category == 9);
     CHECK(eew.active_type == Mt43Data::ActiveType::Typhoon);
     CHECK(eew.getTyphoon() != nullptr);
 }

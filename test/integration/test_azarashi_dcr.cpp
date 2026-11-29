@@ -267,6 +267,36 @@ TEST_CASE("DCR: EEW Long Period Ground Motion - exhaustive") {
 }
 #endif // AZARAC_ENABLE_EEW
 
+#if (AZARAC_ENABLE_HYPOCENTER)
+TEST_CASE("DCR: Hypocenter depth and magnitude boundary codes") {
+    struct Case { uint16_t depth; uint8_t magnitude; };
+    const Case cases[] = {
+        {501, 126}, // depth=501 (501km+), magnitude=126 (M>=10.1)
+        {511, 127}, // depth=511 (unknown), magnitude=127 (unknown)
+    };
+    for (const auto& c : cases) {
+        INFO("depth=", c.depth, " magnitude=", static_cast<int>(c.magnitude));
+        uint8_t bits[32] = {};
+        setBits(bits, 0, 8, 0x53);
+        setBits(bits, 8, 6, 43);
+        setBits(bits, 17, 4, 2); // Hypocenter
+        setBits(bits, 96, 9, c.depth);
+        setBits(bits, 105, 7, c.magnitude);
+        setBits(bits, 214, 6, 1);
+        setBits(bits, 226, 24, crc24qRef(bits, 226));
+
+        Message msg{};
+        REQUIRE(decodeNmea(makeNmeaQzqsm(55, bits).c_str(), msg));
+        const Mt43Data* mt43 = msg.getMt43();
+        REQUIRE(mt43 != nullptr);
+        const HypocenterData* hypo = mt43->getHypocenter();
+        REQUIRE(hypo != nullptr);
+        CHECK(hypo->depth == c.depth);
+        CHECK(hypo->magnitude == c.magnitude);
+    }
+}
+#endif // AZARAC_ENABLE_HYPOCENTER
+
 // Tsunami 到達時刻境界値テスト
 
 #if (AZARAC_ENABLE_TSUNAMI)
