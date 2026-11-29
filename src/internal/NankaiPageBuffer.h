@@ -197,6 +197,9 @@ struct NankaiPageBuffer {
     // 最終ページ以外は短いことがある（NUL の穴）— serialize は [ptr, ptr+len) を連続で出力するので、穴があると NUL が漏れる。
     // その場での圧縮は安全: 常に w <= p*TEXT_PER_PAGE で、書き込みが次のソースページに達することはない。
     uint16_t compactText() {
+        // 2 回目以降はページ配置が無いので、詰め済みの本文長をそのまま返す（冪等）。
+        if (compacted) return getTextLength();
+
         uint16_t w = 0;
         for (uint8_t p = 0; p < total_pages; ++p) {
             const char* src = aggregated_text + (uint16_t)p * TEXT_PER_PAGE;

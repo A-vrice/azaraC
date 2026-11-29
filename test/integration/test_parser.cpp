@@ -192,6 +192,426 @@ TEST_CASE("Parser: bulk feed reports the decoder's rejection reason") {
 }
 
 #endif // (AZARAC_ENABLE_SEISMIC)
+// 予報区ビットマップ（bit 130..209 = 予報区 1..80）の境界と全数
+
+#if (AZARAC_ENABLE_EEW)
+// 予報区 i は bit 130 + (i-1) の 1 bit だけ。1 区ずつ立てて、他の区と隣接フィールドを汚さないことを全数で確かめる。
+TEST_CASE("EEW: each forecast region code occupies exactly one bit") {
+    for (uint16_t region = 1; region <= 80; ++region) {
+        CAPTURE(region);
+        uint8_t bits[32];
+        beginMt43Frame(bits, /*category=*/1);
+        setBits(bits, 122, 4, 3);          // intensity_lower（直前のフィールド）
+        setBits(bits, 126, 4, 7);          // intensity_upper（直後のフィールド）
+        putEewRegion(bits, static_cast<uint8_t>(region));
+        finishFrame(bits);
+
+        Message msg;
+        REQUIRE(decodeMt43Bits(bits, msg, 0));
+        const Mt43Data* mt43 = msg.getMt43();
+        REQUIRE(mt43 != nullptr);
+        const EewData* eew = mt43->getEew();
+        REQUIRE(eew != nullptr);
+        CHECK(eew->regionCount() == 1);
+        CHECK(eew->regionAt(0) == static_cast<uint8_t>(region));
+        CHECK(eew->regionAt(1) == 0);      // 範囲外は 0
+        // 隣接フィールドとバージョンが壊れていない（境界の off-by-one 検出）
+        CHECK(eew->intensity_lower == 3);
+        CHECK(eew->intensity_upper == 7);
+        CHECK(mt43->version == 1);
+        CHECK(eew->notification_count == 0);
+    }
+}
+
+TEST_CASE("EEW: regions are listed in ascending code order") {
+    // 入力順に関係なく、1 から 80 の昇順で列挙される。
+    const uint8_t regions[] = {80, 1, 40, 39, 41};
+    uint8_t bits[32];
+    beginMt43Frame(bits, /*category=*/1);
+    for (uint8_t region : regions) putEewRegion(bits, region);
+    finishFrame(bits);
+
+    Message msg;
+    REQUIRE(decodeMt43Bits(bits, msg, 0));
+    const Mt43Data* mt43 = msg.getMt43();
+    REQUIRE(mt43 != nullptr);
+    const EewData* eew = mt43->getEew();
+    REQUIRE(eew != nullptr);
+    REQUIRE(eew->regionCount() == 5);
+    const uint8_t expected[] = {1, 39, 40, 41, 80};
+    for (uint8_t i = 0; i < 5; ++i) {
+        CAPTURE(i);
+        CHECK(eew->regionAt(i) == expected[i]);
+    }
+    CHECK(eew->regionAt(5) == 0);
+}
+
+TEST_CASE("EEW: all eighty regions fit in the bitmap") {
+    uint8_t bits[32];
+    beginMt43Frame(bits, /*category=*/1);
+    for (uint16_t region = 1; region <= 80; ++region) putEewRegion(bits, static_cast<uint8_t>(region));
+    finishFrame(bits);
+
+    Message msg;
+    REQUIRE(decodeMt43Bits(bits, msg, 0));
+    const Mt43Data* mt43 = msg.getMt43();
+    REQUIRE(mt43 != nullptr);
+    const EewData* eew = mt43->getEew();
+    REQUIRE(eew != nullptr);
+    REQUIRE(eew->regionCount() == 80);
+    for (uint8_t i = 0; i < 80; ++i) {
+        CAPTURE(i);
+        CHECK(eew->regionAt(i) == static_cast<uint8_t>(i + 1));
+    }
+    CHECK(eew->regionAt(80) == 0);
+}
+
+TEST_CASE("EEW: any region pattern enumerates exactly the set bits") {
+    // 期待値はテスト側で独立に組み立てた予報区の並び（実装の再計算ではない）。
+    uint32_t state = 0x12345678u;
+    for (int pattern = 0; pattern < 64; ++pattern) {
+        CAPTURE(pattern);
+        uint8_t bits[32];
+        beginMt43Frame(bits, /*category=*/1);
+        uint8_t expected[80];
+        uint8_t expected_count = 0;
+        for (uint16_t region = 1; region <= 80; ++region) {
+            state = state * 1664525u + 1013904223u;   // LCG
+            if ((state >> 16) & 1u) {
+                putEewRegion(bits, static_cast<uint8_t>(region));
+                expected[expected_count++] = static_cast<uint8_t>(region);
+            }
+        }
+        finishFrame(bits);
+
+        Message msg;
+        REQUIRE(decodeMt43Bits(bits, msg, 0));
+        const Mt43Data* mt43 = msg.getMt43();
+        REQUIRE(mt43 != nullptr);
+        const EewData* eew = mt43->getEew();
+        REQUIRE(eew != nullptr);
+        CHECK(eew->regionCount() == expected_count);
+        for (uint8_t i = 0; i < expected_count; ++i) {
+            CHECK(eew->regionAt(i) == expected[i]);
+        }
+        CHECK(eew->regionAt(expected_count) == 0);
+    }
+}
+#endif // AZARAC_ENABLE_EEW
+
+// 気象・洪水・海上の終端条件（エントリ全体が 0 で終端）と各フィールドの分解
+
+#if (AZARAC_ENABLE_WEATHER)
+TEST_CASE("Weather: entries end at the first all-zero entry") {
+    uint8_t bits[32];
+    beginMt43Frame(bits, /*category=*/10);
+    setBits(bits, 53, 3, 1);                       // 発表状態
+    putWeatherEntry(bits, 0, 2, 80000);
+    putWeatherEntry(bits, 1, 23, 130000);
+    putWeatherEntry(bits, 2, 1, 1);
+    // 4 件目（index 3）は 0 のままなので、そこで終端する。5 件目の値は読まれない。
+    putWeatherEntry(bits, 4, 6, 999999);
+    finishFrame(bits);
+
+    Message msg;
+    REQUIRE(decodeMt43Bits(bits, msg, 0));
+    const Mt43Data* mt43 = msg.getMt43();
+    REQUIRE(mt43 != nullptr);
+    const WeatherData* wx = mt43->getWeather();
+    REQUIRE(wx != nullptr);
+    CHECK(wx->warning_state == 1);
+    REQUIRE(wx->count == 3);
+    CHECK(wx->entries[0].sub_category == 2);
+    CHECK(wx->entries[0].region_code == 80000);
+    CHECK(wx->entries[1].sub_category == 23);
+    CHECK(wx->entries[1].region_code == 130000);
+    CHECK(wx->entries[2].sub_category == 1);
+    CHECK(wx->entries[2].region_code == 1);
+}
+
+TEST_CASE("Weather: an entry is read while either field is set") {
+    struct Case { uint8_t sub; uint32_t region; const char* name; uint8_t expected_count; };
+    const Case cases[] = {
+        {0, 5, "region only", 2},
+        {5, 0, "sub-category only", 2},
+        {0, 0, "both zero ends the list", 0},
+    };
+
+    for (const Case& c : cases) {
+        CAPTURE(c.name);
+        uint8_t bits[32];
+        beginMt43Frame(bits, /*category=*/10);
+        putWeatherEntry(bits, 0, c.sub, c.region);
+        putWeatherEntry(bits, 1, 2, 80000);        // 終端していなければ 2 件目も読まれる
+        finishFrame(bits);
+
+        Message msg;
+        REQUIRE(decodeMt43Bits(bits, msg, 0));
+        const Mt43Data* mt43 = msg.getMt43();
+        REQUIRE(mt43 != nullptr);
+        const WeatherData* wx = mt43->getWeather();
+        REQUIRE(wx != nullptr);
+        CHECK(wx->count == c.expected_count);
+        if (c.expected_count == 2) {
+            CHECK(wx->entries[0].sub_category == c.sub);
+            CHECK(wx->entries[0].region_code == c.region);
+            // 1 件目が非ゼロなら終端しないので、後続のエントリも読まれる
+            CHECK(wx->entries[1].sub_category == 2);
+            CHECK(wx->entries[1].region_code == 80000);
+        }
+    }
+}
+
+TEST_CASE("Weather: all six entries are read") {
+    uint8_t bits[32];
+    beginMt43Frame(bits, /*category=*/10);
+    for (uint8_t i = 0; i < 6; ++i) {
+        putWeatherEntry(bits, i, static_cast<uint8_t>(i + 1), static_cast<uint32_t>(1000 + i));
+    }
+    finishFrame(bits);
+
+    Message msg;
+    REQUIRE(decodeMt43Bits(bits, msg, 0));
+    const Mt43Data* mt43 = msg.getMt43();
+    REQUIRE(mt43 != nullptr);
+    const WeatherData* wx = mt43->getWeather();
+    REQUIRE(wx != nullptr);
+    REQUIRE(wx->count == 6);                       // 容量の境界（6 件で満杯）
+    for (uint8_t i = 0; i < 6; ++i) {
+        CAPTURE(i);
+        CHECK(wx->entries[i].sub_category == static_cast<uint8_t>(i + 1));
+        CHECK(wx->entries[i].region_code == static_cast<uint32_t>(1000 + i));
+    }
+}
+
+TEST_CASE("Weather: every bit of an entry decodes to its field") {
+    // 24 bit を 1 bit ずつ立て、5 bit の Ww と 19 bit の予報区の境界を固定する。
+    for (uint8_t bit = 0; bit < 24; ++bit) {
+        CAPTURE(bit);
+        const uint8_t sub = (bit >= 19) ? static_cast<uint8_t>(1u << (bit - 19)) : 0;
+        const uint32_t region = (bit < 19) ? (1u << bit) : 0u;
+
+        uint8_t bits[32];
+        beginMt43Frame(bits, /*category=*/10);
+        putWeatherEntry(bits, 0, sub, region);
+        finishFrame(bits);
+
+        Message msg;
+        REQUIRE(decodeMt43Bits(bits, msg, 0));
+        const Mt43Data* mt43 = msg.getMt43();
+        REQUIRE(mt43 != nullptr);
+        const WeatherData* wx = mt43->getWeather();
+        REQUIRE(wx != nullptr);
+        REQUIRE(wx->count == 1);
+        CHECK(wx->entries[0].sub_category == sub);
+        CHECK(wx->entries[0].region_code == region);
+    }
+}
+#endif // AZARAC_ENABLE_WEATHER
+
+#if (AZARAC_ENABLE_FLOOD)
+TEST_CASE("Flood: entries end at the first all-zero entry") {
+    uint8_t bits[32];
+    beginMt43Frame(bits, /*category=*/11);
+    putFloodEntry(bits, 0, 2, 0x0000012345ABCDull);
+    // 2 件目（index 1）は 0 のままなので、そこで終端する。3 件目の値は読まれない。
+    putFloodEntry(bits, 2, 4, 1);
+    finishFrame(bits);
+
+    Message msg;
+    REQUIRE(decodeMt43Bits(bits, msg, 0));
+    const Mt43Data* mt43 = msg.getMt43();
+    REQUIRE(mt43 != nullptr);
+    const FloodData* flood = mt43->getFlood();
+    REQUIRE(flood != nullptr);
+    REQUIRE(flood->count == 1);
+    CHECK(flood->entries[0].warning_level == 2);
+    CHECK(flood->entries[0].region_code == 0x0000012345ABCDull);
+}
+
+TEST_CASE("Flood: an entry is read while either field is set") {
+    struct Case { uint8_t level; uint64_t region; const char* name; uint8_t expected_count; };
+    const Case cases[] = {
+        {0, 1, "region only", 2},
+        {1, 0, "warning level only", 2},
+        {0, 0, "both zero ends the list", 0},
+    };
+
+    for (const Case& c : cases) {
+        CAPTURE(c.name);
+        uint8_t bits[32];
+        beginMt43Frame(bits, /*category=*/11);
+        putFloodEntry(bits, 0, c.level, c.region);
+        putFloodEntry(bits, 1, 3, 100);            // 終端していなければ 2 件目も読まれる
+        finishFrame(bits);
+
+        Message msg;
+        REQUIRE(decodeMt43Bits(bits, msg, 0));
+        const Mt43Data* mt43 = msg.getMt43();
+        REQUIRE(mt43 != nullptr);
+        const FloodData* flood = mt43->getFlood();
+        REQUIRE(flood != nullptr);
+        CHECK(flood->count == c.expected_count);
+        if (c.expected_count == 2) {
+            CHECK(flood->entries[0].warning_level == c.level);
+            CHECK(flood->entries[0].region_code == c.region);
+            // 1 件目が非ゼロなら終端しないので、後続のエントリも読まれる
+            CHECK(flood->entries[1].warning_level == 3);
+            CHECK(flood->entries[1].region_code == 100);
+        }
+    }
+}
+
+TEST_CASE("Flood: all three entries are read") {
+    uint8_t bits[32];
+    beginMt43Frame(bits, /*category=*/11);
+    for (uint8_t i = 0; i < 3; ++i) {
+        putFloodEntry(bits, i, static_cast<uint8_t>(i + 1), static_cast<uint64_t>(i + 1));
+    }
+    finishFrame(bits);
+
+    Message msg;
+    REQUIRE(decodeMt43Bits(bits, msg, 0));
+    const Mt43Data* mt43 = msg.getMt43();
+    REQUIRE(mt43 != nullptr);
+    const FloodData* flood = mt43->getFlood();
+    REQUIRE(flood != nullptr);
+    REQUIRE(flood->count == 3);                    // 容量の境界（3 件で満杯）
+    for (uint8_t i = 0; i < 3; ++i) {
+        CAPTURE(i);
+        CHECK(flood->entries[i].warning_level == static_cast<uint8_t>(i + 1));
+        CHECK(flood->entries[i].region_code == static_cast<uint64_t>(i + 1));
+    }
+}
+
+TEST_CASE("Flood: every bit of an entry decodes to its field") {
+    // 44 bit を 1 bit ずつ立て、4 bit の Lv と 40 bit の予報区の境界を固定する。
+    for (uint8_t bit = 0; bit < 44; ++bit) {
+        CAPTURE(bit);
+        const uint8_t level = (bit >= 40) ? static_cast<uint8_t>(1u << (bit - 40)) : 0;
+        const uint64_t region = (bit < 40) ? (1ull << bit) : 0ull;
+
+        uint8_t bits[32];
+        beginMt43Frame(bits, /*category=*/11);
+        putFloodEntry(bits, 0, level, region);
+        finishFrame(bits);
+
+        Message msg;
+        REQUIRE(decodeMt43Bits(bits, msg, 0));
+        const Mt43Data* mt43 = msg.getMt43();
+        REQUIRE(mt43 != nullptr);
+        const FloodData* flood = mt43->getFlood();
+        REQUIRE(flood != nullptr);
+        REQUIRE(flood->count == 1);
+        CHECK(flood->entries[0].warning_level == level);
+        CHECK(flood->entries[0].region_code == region);
+    }
+}
+#endif // AZARAC_ENABLE_FLOOD
+
+#if (AZARAC_ENABLE_MARINE)
+TEST_CASE("Marine: entries end at the first all-zero entry") {
+    uint8_t bits[32];
+    beginMt43Frame(bits, /*category=*/14);
+    putMarineEntry(bits, 0, 10, 5);
+    putMarineEntry(bits, 1, 0, 16383);
+    // 3 件目（index 2）は 0 のままなので、そこで終端する。4 件目の値は読まれない。
+    putMarineEntry(bits, 3, 23, 100);
+    finishFrame(bits);
+
+    Message msg;
+    REQUIRE(decodeMt43Bits(bits, msg, 0));
+    const Mt43Data* mt43 = msg.getMt43();
+    REQUIRE(mt43 != nullptr);
+    const MarineData* marine = mt43->getMarine();
+    REQUIRE(marine != nullptr);
+    REQUIRE(marine->count == 2);
+    CHECK(marine->entries[0].warning_code == 10);
+    CHECK(marine->entries[0].region_code == 5);
+    CHECK(marine->entries[1].warning_code == 0);
+    CHECK(marine->entries[1].region_code == 16383);
+}
+
+TEST_CASE("Marine: an entry is read while either field is set") {
+    struct Case { uint8_t dw; uint16_t region; const char* name; uint8_t expected_count; };
+    const Case cases[] = {
+        {0, 5, "region only (解除)", 2},
+        {31, 0, "warning code only", 2},
+        {0, 0, "both zero ends the list", 0},
+    };
+
+    for (const Case& c : cases) {
+        CAPTURE(c.name);
+        uint8_t bits[32];
+        beginMt43Frame(bits, /*category=*/14);
+        putMarineEntry(bits, 0, c.dw, c.region);
+        putMarineEntry(bits, 1, 10, 5);            // 終端していなければ 2 件目も読まれる
+        finishFrame(bits);
+
+        Message msg;
+        REQUIRE(decodeMt43Bits(bits, msg, 0));
+        const Mt43Data* mt43 = msg.getMt43();
+        REQUIRE(mt43 != nullptr);
+        const MarineData* marine = mt43->getMarine();
+        REQUIRE(marine != nullptr);
+        CHECK(marine->count == c.expected_count);
+        if (c.expected_count == 2) {
+            CHECK(marine->entries[0].warning_code == c.dw);
+            CHECK(marine->entries[0].region_code == c.region);
+            // 1 件目が非ゼロなら終端しないので、後続のエントリも読まれる
+            CHECK(marine->entries[1].warning_code == 10);
+            CHECK(marine->entries[1].region_code == 5);
+        }
+    }
+}
+
+TEST_CASE("Marine: all eight entries are read") {
+    uint8_t bits[32];
+    beginMt43Frame(bits, /*category=*/14);
+    for (uint8_t i = 0; i < 8; ++i) {
+        putMarineEntry(bits, i, static_cast<uint8_t>(i + 1), static_cast<uint16_t>(100 + i));
+    }
+    finishFrame(bits);
+
+    Message msg;
+    REQUIRE(decodeMt43Bits(bits, msg, 0));
+    const Mt43Data* mt43 = msg.getMt43();
+    REQUIRE(mt43 != nullptr);
+    const MarineData* marine = mt43->getMarine();
+    REQUIRE(marine != nullptr);
+    REQUIRE(marine->count == 8);                   // 容量の境界（8 件で満杯）
+    for (uint8_t i = 0; i < 8; ++i) {
+        CAPTURE(i);
+        CHECK(marine->entries[i].warning_code == static_cast<uint8_t>(i + 1));
+        CHECK(marine->entries[i].region_code == static_cast<uint16_t>(100 + i));
+    }
+}
+
+TEST_CASE("Marine: every bit of an entry decodes to its field") {
+    // 19 bit を 1 bit ずつ立て、5 bit の Dw と 14 bit の予報区の境界を固定する。
+    for (uint8_t bit = 0; bit < 19; ++bit) {
+        CAPTURE(bit);
+        const uint8_t dw = (bit >= 14) ? static_cast<uint8_t>(1u << (bit - 14)) : 0;
+        const uint16_t region = (bit < 14) ? static_cast<uint16_t>(1u << bit) : 0;
+
+        uint8_t bits[32];
+        beginMt43Frame(bits, /*category=*/14);
+        putMarineEntry(bits, 0, dw, region);
+        finishFrame(bits);
+
+        Message msg;
+        REQUIRE(decodeMt43Bits(bits, msg, 0));
+        const Mt43Data* mt43 = msg.getMt43();
+        REQUIRE(mt43 != nullptr);
+        const MarineData* marine = mt43->getMarine();
+        REQUIRE(marine != nullptr);
+        REQUIRE(marine->count == 1);
+        CHECK(marine->entries[0].warning_code == dw);
+        CHECK(marine->entries[0].region_code == region);
+    }
+}
+#endif // AZARAC_ENABLE_MARINE
+
 
 // EEW 依存のテスト（dc=1）
 

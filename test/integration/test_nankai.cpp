@@ -251,6 +251,41 @@ TEST_CASE("NankaiPageBuffer text aggregation") {
         CHECK_FALSE(buffer.compacted);
         CHECK(buffer.getTextLength() == 2);  // 空のページ 1 を飛ばしてページ 2 を読む
     }
+
+    // 2 ページ "ABCDE" + "FGH"（計 8 文字）を投入する。3 つの契約テストで共有する Arrange。
+    const auto fillTwoPages = [&]() {
+        uint8_t text1[18] = {'A', 'B', 'C', 'D', 'E', 0};
+        uint8_t text2[18] = {'F', 'G', 'H', 0};
+        buffer.addPage(1, 2, text1, now);
+        buffer.addPage(2, 2, text2, now);
+    };
+
+    // 旧実装は集約済みテキストに対して 11 を返した（圧縮後のページ配置を読み続けていた）。
+    SUBCASE("joined length is the same before and after compaction") {
+        fillTwoPages();
+        REQUIRE(buffer.isComplete());
+        CHECK(buffer.getTextLength() == 8);
+        CHECK(buffer.compactText() == 8);
+        CHECK(buffer.getTextLength() == 8);
+    }
+
+    SUBCASE("joined text is the pages concatenated in page order") {
+        fillTwoPages();
+        REQUIRE(buffer.isComplete());
+        buffer.compactText();
+        CHECK(memcmp(buffer.aggregated_text, "ABCDEFGH", 8) == 0);
+        CHECK(buffer.aggregated_text[8] == '\0');
+    }
+
+    SUBCASE("compacting twice changes nothing") {
+        fillTwoPages();
+        REQUIRE(buffer.isComplete());
+        const uint16_t first = buffer.compactText();
+        const uint16_t second = buffer.compactText();
+        CHECK(first == 8);
+        CHECK(second == first);
+        CHECK(buffer.getTextLength() == first);
+    }
 }
 
 
