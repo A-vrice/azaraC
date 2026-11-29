@@ -286,6 +286,38 @@ TEST_CASE("NankaiPageBuffer text aggregation") {
         CHECK(second == first);
         CHECK(buffer.getTextLength() == first);
     }
+
+    // compactText() で詰めた後はページ配置が無いため、新規ページをページオフセットへ書くと
+    // 連続本文と混ざって両方が壊れる。未完成での compactText() は契約外だが、状態を破壊せず拒否する。
+    SUBCASE("new page after compaction is rejected without corrupting the text") {
+        uint8_t text1[18] = {'P', '1', 0};
+        uint8_t text3[18] = {'P', '3', 0};
+        REQUIRE(buffer.addPage(1, 3, text1, now));
+        REQUIRE(buffer.addPage(3, 3, text3, now));
+        REQUIRE(buffer.compactText() == 4);  // 未完成でも受信済みページは詰められる（既存契約）
+
+        uint8_t text2[18] = {'P', '2', 0};
+        CHECK(buffer.addPageEx(2, 3, text2, now) == NankaiPageAddResult::Rejected);
+        CHECK(buffer.received_count == 2);               // 受信数は増えない
+        CHECK(buffer.getTextLength() == 4);              // 連続本文は壊れない
+        CHECK(memcmp(buffer.aggregated_text, "P1P3", 4) == 0);
+        CHECK(buffer.aggregated_text[4] == '\0');
+    }
+
+    // 完成後の compactText() が正規経路。再送された受信済みページは書き込みを伴わないので
+    // Duplicate として通し、集約の寿命だけ延ばす（dedup の再出力抑止に必要）。
+    SUBCASE("duplicate page after compaction still refreshes the lifetime") {
+        fillTwoPages();
+        REQUIRE(buffer.isComplete());
+        REQUIRE(buffer.compactText() == 8);
+
+        uint8_t text1[18] = {'A', 'B', 'C', 'D', 'E', 0};
+        const uint32_t later = now + 5000;
+        CHECK(buffer.addPageEx(1, 2, text1, later) == NankaiPageAddResult::Duplicate);
+        CHECK(buffer.last_update_ms == later);
+        CHECK(buffer.getTextLength() == 8);
+        CHECK(memcmp(buffer.aggregated_text, "ABCDEFGH", 8) == 0);
+    }
 }
 
 

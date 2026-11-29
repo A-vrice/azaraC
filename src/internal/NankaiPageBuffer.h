@@ -153,6 +153,14 @@ struct NankaiPageBuffer {
             return NankaiPageAddResult::Duplicate;
         }
 
+        // compactText() で詰めた後はページ配置が失われている。ここへ新規ページをページオフセットに
+        // 書くと連続本文と混ざって両方が壊れるので拒否する。重複ページは書き込みを伴わないため上で通す。
+        // 完成後の compactText() が正規の使い方なら、完成時点で全ページが bitmap に入っているため
+        // このガードは契約外の呼び出し（未完成での compactText()）からの防御でしか発火しない。
+        if (compacted) {
+            return NankaiPageAddResult::Rejected;
+        }
+
         uint16_t offset = static_cast<uint16_t>(page_num - 1) * TEXT_PER_PAGE;
         memcpy(aggregated_text + offset, text_data, TEXT_PER_PAGE);
         received_bitmap |= mask;
