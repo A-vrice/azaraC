@@ -13,11 +13,11 @@
 #endif
 #if defined(ARDUINO) && ARDUINO >= 1
 #include <Arduino.h>
-#if defined(ARDUINO_ARCH_ESP32)
-#include <esp_timer.h>
-#endif
 #else
 #include <chrono>
+#endif
+#if defined(ESP32) || defined(ARDUINO_ARCH_ESP32)
+#include <esp_timer.h>
 #endif
 
 namespace azaraC {
@@ -50,7 +50,7 @@ private:
 // inline（外部リンケージ）: 関数内 static の s_last を全 TU で単一実体にする（C++17）。
 // static inline だと TU ごとに s_last が別になり、複数 TU から呼ぶと相互に矛盾する時刻を返す。
 inline uint64_t getMillis() {
-#if defined(ARDUINO_ARCH_ESP32)
+#if defined(ESP32) || defined(ARDUINO_ARCH_ESP32)
     // ESP32 は 64 bit の esp_timer を直接使う。32 bit millis() の拡張と違い、
     // 呼び出し間隔が 2^32 ms を超えても折り返しを取りこぼさない。
     return static_cast<uint64_t>(esp_timer_get_time() / 1000);
@@ -73,7 +73,7 @@ inline uint64_t getMillis() {
     __asm__ volatile("mrs %0, primask" : "=r"(irq_state));
     __asm__ volatile("cpsid i" ::: "memory");
 #else
-    // このコア（Xtensa / RISC-V の ESP32 など）には可搬な保存/復元 API が無い。
+    // このコアには可搬な保存/復元 API が無い。
     // noInterrupts()/interrupts() は呼び出し側の割り込み状態を保存しないため、クリティカルセクション中や ISR から getMillis()（および Parser::feed()）を呼ばないこと。
     // AVR / Cortex-M は SREG / PRIMASK を退避・復元する。
     noInterrupts();

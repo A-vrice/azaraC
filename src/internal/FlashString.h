@@ -40,6 +40,7 @@ namespace def {
 // ラベルは日本語（3 バイト）と英語（1 バイト）が混在するため、バイト境界で切ると JSON に不正な UTF-8 が出る。
 // 末尾が完全なシーケンスなら n をそのまま返す（正常系では何もしない）。
 inline size_t azarac_utf8_trim_len(const char* buf, size_t n) {
+    if (!buf) return 0;
     size_t i = n;
     size_t back = 0;
     // 継続バイト（10xxxxxx）は最大 3 個。先頭バイトまで戻る。

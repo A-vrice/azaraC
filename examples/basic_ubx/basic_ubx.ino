@@ -2,6 +2,7 @@
 //   u-blox TX → GPIO4 (Serial1 RX)
 //   u-blox RX → GPIO5 (Serial1 TX)
 //   GND       → GND
+// C6 も GPIO4/5、classic ESP32 は GPIO16/17。S3/WROVER 等は配線に合わせて変更する。
 //
 // u-blox に設定が必要:
 //   CFG-MSGOUT-UBX_RXM_SFRBX_UART1 = 1

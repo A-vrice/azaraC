@@ -5,8 +5,10 @@
 #include "JsonWriter.h"
 #include "definition/_index.h"
 #if defined(__AVR__)
+#include "../internal/avr_std/cstring"
 #include "../internal/avr_std/optional"
 #else
+#include <cstring>
 #include <optional>
 #endif
 #if defined(__AVR__)

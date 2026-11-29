@@ -44,7 +44,8 @@ size_t Parser::feedUntilMessage(const uint8_t* data, size_t len, Message& out, u
 }
 
 bool Parser::feed(const uint8_t* data, size_t len, Message& out, uint32_t report_unix) {
-    if (!data) return false;
+    out.valid = false;
+    if (!data || len == 0) return false;
     // 成立後のフレームの復号は out を clear() するので、作業用に分けて成立したものだけ out へ写す。
     Message scratch;
     bool any = false;

@@ -14,6 +14,7 @@
 //   GNSS TX → GPIO4 (Serial1 RX)
 //   GNSS RX → GPIO5 (Serial1 TX)
 //   GND     → GND
+// C6 も GPIO4/5、classic ESP32 は GPIO16/17。S3/WROVER 等は配線に合わせて変更する。
 
 #if !defined(ESP32)
 #error "wifi_client uses the ESP32 Arduino core (WiFi.h / Serial1)."

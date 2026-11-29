@@ -1,7 +1,6 @@
 // azarac_utf8_trim_len / azarac_pgm_join_z の切り詰めを実行検証する。
 // make utf8-trim が AZARAC_FLASH_BUF_SIZE=64 でビルド・実行する。
 #include <cstdio>
-#include <string>
 #include <string_view>
 #include "internal/FlashString.h"
 
@@ -59,10 +58,12 @@ void expect_utf8_complete(std::string_view v, const char* what) {
 } // namespace
 
 int main() {
+    using azaraC::def::azarac_pgm_ptr;
     using azaraC::def::azarac_utf8_trim_len;
     using azaraC::def::azarac_pgm_join_z;
 
     // 完全な文字列は変更しない。
+    expect_len(azarac_utf8_trim_len(nullptr, 3), 0, "null input");
     expect_len(azarac_utf8_trim_len("abc", 3), 3, "ascii complete");
     expect_len(azarac_utf8_trim_len("\xE3\x81\x82", 3), 3, "3-byte complete");
     expect_len(azarac_utf8_trim_len("\xF0\x9F\x98\x80", 4), 4, "4-byte complete");
@@ -78,15 +79,13 @@ int main() {
     // バッファ 64 B の打ち切り: 62 'a' + あ(3 B) = 65 B は 63 B で切れ、UTF-8 境界の 62 B に丸まる。
     // 2 本目の断片は空。
     static const char kNone[] = "";
-    std::string a(62, 'a');
-    a += "\xE3\x81\x82";
-    expect_fill(azarac_pgm_join_z(a.c_str(), kNone), 62, 'a', "join_z truncation");
-    expect_utf8_complete(azarac_pgm_join_z(a.c_str(), kNone), "join_z output");
+    char a[] = "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\xE3\x81\x82";
+    expect_fill(azarac_pgm_join_z(AZARAC_PGM_PTR(a), AZARAC_PGM_PTR(kNone)), 62, 'a', "join_z truncation");
+    expect_utf8_complete(azarac_pgm_join_z(AZARAC_PGM_PTR(a), AZARAC_PGM_PTR(kNone)), "join_z output");
 
     // 境界にちょうど収まる 63 B は切り捨てない。
-    std::string b(63, 'b');
-    b += "\xE3\x81\x82";
-    expect_fill(azarac_pgm_join_z(b.c_str(), kNone), 63, 'b', "exact boundary kept");
+    char b[] = "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb\xE3\x81\x82";
+    expect_fill(azarac_pgm_join_z(AZARAC_PGM_PTR(b), AZARAC_PGM_PTR(kNone)), 63, 'b', "exact boundary kept");
 
     if (failures != 0) {
         std::printf("%d failure(s)\n", failures);
