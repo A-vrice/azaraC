@@ -271,7 +271,7 @@ TEST_CASE("DCR: EEW Long Period Ground Motion - exhaustive") {
 TEST_CASE("DCR: Hypocenter depth and magnitude boundary codes") {
     struct Case { uint16_t depth; uint8_t magnitude; };
     const Case cases[] = {
-        {501, 126}, // depth=501 (501km+), magnitude=126 (M>=10.1)
+        {501, 126}, // depth=501 (501km+), magnitude=126 (不明: 8.0より大きい)
         {511, 127}, // depth=511 (unknown), magnitude=127 (unknown)
     };
     for (const auto& c : cases) {

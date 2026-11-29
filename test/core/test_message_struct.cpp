@@ -701,13 +701,13 @@ TEST_CASE("Mt43Data: コピー代入演算子 - 代入先の元データが破�
     eew.initAs<EewData>();
     Mt43Data typhoon;
     typhoon.report_classification = 2;
-    typhoon.disaster_category = 9;
+    typhoon.disaster_category = 12;
     typhoon.initAs<TyphoonData>();
     setSentinel(typhoon);
 
     eew = typhoon;
     CHECK(eew.report_classification == 2);
-    CHECK(eew.disaster_category == 9);
+    CHECK(eew.disaster_category == 12);
     CHECK(eew.active_type == Mt43Data::ActiveType::Typhoon);
     CHECK(eew.getTyphoon() != nullptr);
     checkSentinel(eew);
@@ -715,7 +715,7 @@ TEST_CASE("Mt43Data: コピー代入演算子 - 代入先の元データが破�
 
     eew = eew;
     CHECK(eew.report_classification == 2);
-    CHECK(eew.disaster_category == 9);
+    CHECK(eew.disaster_category == 12);
     CHECK(eew.active_type == Mt43Data::ActiveType::Typhoon);
     CHECK(eew.getTyphoon() != nullptr);
 }
