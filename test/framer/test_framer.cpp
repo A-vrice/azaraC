@@ -665,3 +665,86 @@ TEST_CASE("NMEA: lowercase hex payload, SVID=255, and 63/65 hex length boundarie
         CHECK_FALSE(got);
     }
 }
+
+#if (AZARAC_ENABLE_MARINE)
+TEST_CASE("UBX: SFRBX sv56 pattern1 - Marine (round-trip with NMEA)") {
+    // azarashi ublox_sv56_p1: svid=2, Marine, Regular, 8 regions
+    std::vector<uint8_t> ubx_data = {
+        0xB5, 0x62, 0x02, 0x13, 0x2C, 0x00,
+        0x05, 0x02, 0x01, 0x00, 0x09, 0x40, 0x02, 0x00,
+        0xC5, 0xF1, 0xAD, 0x9A, 0x04, 0x05, 0x80, 0x11,
+        0x54, 0x8D, 0xA0, 0x60, 0x3F, 0x82, 0xD2, 0x11,
+        0x0F, 0xAA, 0x7D, 0x50, 0x28, 0x0C, 0x43, 0xC9,
+        0x10, 0x00, 0x50, 0x7D, 0x31, 0x79, 0xF0, 0x28,
+        0x73, 0x18, 0x10, 0xB2, 0x62, 0x2F
+    };
+
+    UbxFramer framer;
+    Frame frame{};
+    bool found = false;
+    for (auto b : ubx_data) {
+        if (framer.feed(b, frame)) { found = true; break; }
+    }
+    REQUIRE(found);
+    CHECK(frame.svid == 184);  // svId=2 -> PRN184
+
+    std::string nmea = makeNmeaQzqsm(frame.svid, frame.bits);
+    Message msg{};
+    REQUIRE(decodeNmea(nmea.c_str(), msg));
+    CHECK(msg.msg_type == 43);
+    CHECK(msg.payload_type == MsgPayloadType::Mt43);
+
+    const Mt43Data* mt43 = msg.getMt43();
+    REQUIRE(mt43 != nullptr);
+    CHECK(mt43->disaster_category == 14); // Marine
+}
+#endif // AZARAC_ENABLE_MARINE
+
+TEST_CASE("UBX: Mixed gnssId stream preserves QZSS") {
+    // GPS -> QZSS -> GLONASS -> QZSS の混在で非 QZSS を無視しつつ QZSS のみ取得
+    auto makeGnss = [](uint8_t gnssId, uint8_t rawSvId, const uint8_t* nav_bits) {
+        auto pkt = makeUbxSfrbx(rawSvId, nav_bits);
+        pkt[6] = gnssId;
+        uint8_t cka = 0, ckb = 0;
+        for (size_t i = 2; i < pkt.size() - 2; ++i) {
+            cka += pkt[i];
+            ckb += cka;
+        }
+        pkt[pkt.size() - 2] = cka;
+        pkt[pkt.size() - 1] = ckb;
+        return pkt;
+    };
+
+    struct TestFrame { uint8_t gnssId; bool expect; uint8_t expected_svid; };
+    const TestFrame frames[] = {
+        {0, false, 0},    // GPS
+        {5, true, 184},   // QZSS svId=2 -> PRN184
+        {6, false, 0},    // GLONASS
+        {5, true, 185},   // QZSS svId=3 -> PRN185
+    };
+
+    UbxFramer framer;
+    uint8_t bits1[32] = {0x53, 0x2F};
+    uint8_t bits2[32] = {0x9A, 0x1E};
+
+    for (const auto& f : frames) {
+        const uint8_t* nav_bits = (f.gnssId == 5 && f.expected_svid == 185) ? bits2 : bits1;
+        uint8_t svid = (f.expected_svid > 0) ? static_cast<uint8_t>(f.expected_svid - 182) : 2;
+        auto pkt = makeGnss(f.gnssId, svid, nav_bits);
+
+        Frame out{};
+        bool found = false;
+        for (auto b : pkt) {
+            if (framer.feed(b, out)) { found = true; break; }
+        }
+
+        if (f.expect) {
+            REQUIRE(found);
+            CHECK(out.svid == f.expected_svid);
+            CHECK(out.bits[0] == nav_bits[0]);
+            CHECK(out.bits[1] == nav_bits[1]);
+        } else {
+            CHECK_FALSE(found);
+        }
+    }
+}

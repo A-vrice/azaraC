@@ -379,10 +379,10 @@ TEST_CASE("DCR: Volcano local governments stop at the first zero slot") {
     setBits(bits, 69, 7, 52);      // warning_code
     setBits(bits, 76, 12, 503);    // volcano_name
     setBits(bits, 88 + 0 * 23, 23, 4600000);
-    setBits(bits, 88 + 1 * 23, 23, 0);        // 終端
-    setBits(bits, 88 + 2 * 23, 23, 13101);    // 終端より後ろ（取り込まない）
-    setBits(bits, 88 + 3 * 23, 23, 0);
-    setBits(bits, 88 + 4 * 23, 23, 0);
+    setBits(bits, 88 + 1 * 23, 23, 14100);
+    setBits(bits, 88 + 2 * 23, 23, 22100);
+    setBits(bits, 88 + 3 * 23, 23, 0);        // 終端
+    setBits(bits, 88 + 4 * 23, 23, 13101);    // 終端より後ろ（取り込まない）
     setBits(bits, 214, 6, 1);      // Vn
     setBits(bits, 226, 24, crc24qRef(bits, 226));
 
@@ -400,8 +400,10 @@ TEST_CASE("DCR: Volcano local governments stop at the first zero slot") {
     REQUIRE(vol != nullptr);
     CHECK(vol->warning_code == 52);
     CHECK(vol->volcano_name == 503);
-    CHECK(vol->lg_count == 1);
+    REQUIRE(vol->lg_count == 3);
     CHECK(vol->local_govs[0] == 4600000);
-    CHECK(vol->local_govs[1] == 0);   // 終端より後ろは書き込まない
+    CHECK(vol->local_govs[1] == 14100);
+    CHECK(vol->local_govs[2] == 22100);
+    CHECK(vol->local_govs[3] == 0);   // 終端より後ろは書き込まない
 }
 #endif // AZARAC_ENABLE_VOLCANO

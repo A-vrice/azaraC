@@ -339,111 +339,6 @@ TEST_CASE("MT=44 field extraction on synthetic frame") {
 }
 #endif
 
-// 時間変換テスト
-
-TEST_CASE("daysFromCivil と civilFromDays の相互変換") {
-    struct TestCase {
-        uint32_t year, month, day;
-    };
-    TestCase cases[] = {
-        {2024, 1, 1},
-        {2024, 12, 31},
-        {2023, 2, 28},
-        {2024, 2, 29},
-        {2000, 1, 1},
-        {1970, 1, 1},
-    };
-
-    for (auto& tc : cases) {
-        uint32_t days = daysFromCivil(tc.year, tc.month, tc.day);
-        uint32_t y, m, d;
-        civilFromDays(days, y, m, d);
-
-        CAPTURE(tc.year);
-        CAPTURE(tc.month);
-        CAPTURE(tc.day);
-        CHECK(y == tc.year);
-        CHECK(m == tc.month);
-        CHECK(d == tc.day);
-    }
-}
-
-TEST_CASE("resolveTime: 基本的な日付変換") {
-    uint32_t now = 1704067200u;
-    TimeFields t = TestDecoder::testResolveTime(1, 1, 0, 0, now);
-    CHECK(t.day == 1);
-    CHECK(t.hour == 0);
-    CHECK(t.minute == 0);
-    CHECK(t.unix_time == 1704067200u);
-}
-
-TEST_CASE("resolveTime: 異なる日付の変換") {
-    uint32_t days = daysFromCivil(2024, 6, 15);
-    uint32_t expected_unix = days * 86400u + 12u * 3600u + 30u * 60u;
-    uint32_t now = days * 86400u;
-
-    TimeFields t = TestDecoder::testResolveTime(6, 15, 12, 30, now);
-    CHECK(t.day == 15);
-    CHECK(t.hour == 12);
-    CHECK(t.minute == 30);
-    CHECK(t.unix_time == expected_unix);
-}
-
-TEST_CASE("resolveTime: 月のラップアラウンド") {
-    uint32_t now = daysFromCivil(2024, 1, 15) * 86400u;
-    TimeFields t = TestDecoder::testResolveTime(12, 31, 0, 0, now);
-    uint32_t expected = daysFromCivil(2023, 12, 31) * 86400u;
-    CHECK(t.unix_time == expected);
-}
-
-TEST_CASE("resolveTime: 日のラップアラウンド（DHMのみ）") {
-    uint32_t now = daysFromCivil(2024, 1, 15) * 86400u;
-    TimeFields t = TestDecoder::testResolveTime(0, 20, 0, 0, now);
-    CHECK(t.day == 20);
-}
-
-TEST_CASE("resolveTime: DHM形式のテスト") {
-    uint8_t day = 15, hour = 10, minute = 30;
-    uint32_t now = daysFromCivil(2024, 1, 15) * 86400u;
-    TimeFields t = TestDecoder::testResolveTime(0, day, hour, minute, now);
-
-    CHECK(t.day == day);
-    CHECK(t.hour == hour);
-    CHECK(t.minute == minute);
-}
-
-TEST_CASE("resolveTime: 日付のラップアラウンド（月末→月初）") {
-    uint32_t now = daysFromCivil(2024, 1, 1) * 86400u;
-    TimeFields t = TestDecoder::testResolveTime(0, 31, 0, 0, now);
-    uint32_t expected = daysFromCivil(2023, 12, 31) * 86400u;
-    CHECK(t.unix_time == expected);
-}
-
-TEST_CASE("resolveTime: 日付のラップアラウンド（月初→月末）") {
-    uint32_t now = daysFromCivil(2024, 1, 31) * 86400u;
-    // day=1 は base から1日後（Feb 1）が最も近い（closest-within-margin）→ Feb。
-    TimeFields t = TestDecoder::testResolveTime(0, 1, 0, 0, now);
-    uint32_t expected = daysFromCivil(2024, 2, 1) * 86400u;
-    CHECK(t.unix_time == expected);
-}
-
-TEST_CASE("resolveTime: MDHM形式（月指定あり）") {
-    uint32_t now = daysFromCivil(2024, 6, 15) * 86400u;
-    TimeFields t = TestDecoder::testResolveTime(6, 15, 12, 0, now);
-    CHECK(t.day == 15);
-    CHECK(t.hour == 12);
-    CHECK(t.minute == 0);
-    uint32_t expected = daysFromCivil(2024, 6, 15) * 86400u + 12 * 3600u;
-    CHECK(t.unix_time == expected);
-}
-
-TEST_CASE("resolveTime: 月のラップアラウンド（MDHM）") {
-    uint32_t now = daysFromCivil(2024, 1, 15) * 86400u;
-    TimeFields t = TestDecoder::testResolveTime(12, 15, 0, 0, now);
-    uint32_t expected = daysFromCivil(2023, 12, 15) * 86400u;
-    CHECK(t.unix_time == expected);
-}
-
 // DHM extraction テスト
 
 TEST_CASE("extractDHM: basic extraction") {
@@ -557,30 +452,6 @@ TEST_CASE("resolveArrivalTime: base_unix < 2000 returns unresolved") {
     CHECK(t.minute == 30);
     CHECK(t.unix_time == 0);
     CHECK(t.day == 0);
-}
-
-TEST_CASE("Unix時間の計算検証") {
-    TimeFields t = TestDecoder::testResolveTime(1, 1, 0, 0, 1704067200u);
-    CHECK(t.unix_time == 1704067200u);
-}
-
-TEST_CASE("resolveTime: now_unix=0 (未同期シナリオ)") {
-    TimeFields t = TestDecoder::testResolveTime(0, 15, 10, 30, 0u);
-    CHECK(t.day == 15);
-    CHECK(t.hour == 10);
-    CHECK(t.minute == 30);
-    CHECK(t.unix_time == 0);
-}
-
-TEST_CASE("resolveTime: now_unix < 2000年 (閾値テスト)") {
-    TimeFields t = TestDecoder::testResolveTime(0, 20, 12, 0, 946684799u);
-    CHECK(t.day == 20);
-    CHECK(t.hour == 12);
-    CHECK(t.minute == 0);
-    CHECK(t.unix_time == 0);
-
-    TimeFields t2 = TestDecoder::testResolveTime(1, 1, 0, 0, 946684800u);
-    CHECK(t2.unix_time == 946684800u);
 }
 
 // 緯度経度テスト
@@ -846,12 +717,23 @@ TEST_CASE("DedupFilter: 追い出すのは最終受信が最も古いエント�
     const uint8_t oldest_way =
         static_cast<uint8_t>((azaraC::internal::DEDUP_WAYS - 3) % azaraC::internal::DEDUP_WAYS);
 
-    // 満杯のセットへ新しい鍵を入れる: 追い出されるのは最新（末尾 way）でも way0 でもなく oldest_way。
+    // 最古の way を再アクセスして最新化すると、次に古い way が追い出し対象になる
+    const uint8_t next_oldest_way =
+        static_cast<uint8_t>((oldest_way + 1) % azaraC::internal::DEDUP_WAYS);
+    CHECK(filter.isDuplicate(keys[oldest_way], base + 9000u, BIG_WINDOW));
+
+    // 満杯のセットへ新しい鍵を入れる: 追い出されるのは最新（再アクセス済み）でも way0 でもなく next_oldest_way。
     (void)filter.isDuplicate(keys[azaraC::internal::DEDUP_WAYS], base + 10000u, BIG_WINDOW);
 
-    CHECK_FALSE(filter.isDuplicate(keys[oldest_way], base + 10001u, BIG_WINDOW));
-    CHECK(filter.isDuplicate(keys[0], base + 10002u, BIG_WINDOW));
-    CHECK(filter.isDuplicate(keys[azaraC::internal::DEDUP_WAYS - 1], base + 10003u, BIG_WINDOW));
+    CHECK(filter.isDuplicate(keys[oldest_way], base + 10001u, BIG_WINDOW));
+    // way 0 と末尾 way が走査対象に含まれることも確認（w=0 -> 1 変異の検出）
+    if (next_oldest_way != 0) {
+        CHECK(filter.isDuplicate(keys[0], base + 10002u, BIG_WINDOW));
+    }
+    if (next_oldest_way != azaraC::internal::DEDUP_WAYS - 1) {
+        CHECK(filter.isDuplicate(keys[azaraC::internal::DEDUP_WAYS - 1], base + 10003u, BIG_WINDOW));
+    }
+    CHECK_FALSE(filter.isDuplicate(keys[next_oldest_way], base + 10004u, BIG_WINDOW));
 }
 
 TEST_CASE("DedupFilter: 32bit 時刻のラップをまたぐ victim 選択") {
@@ -989,44 +871,6 @@ TEST_CASE("Decoder: getBits64 unaligned, multi-byte, tail, and 64-bit/256-bit bo
     }
 }
 
-#if (AZARAC_ENABLE_VOLCANO)
-TEST_CASE("Decoder: Volcano decodes multiple local_govs and stops at zero") {
-    uint8_t b[32] = {};
-    setBits(b, 0, 8, 0x53);
-    setBits(b, 8, 6, 43);
-    setBits(b, 14, 3, 1);   // rc
-    setBits(b, 17, 4, 8);   // dc = Volcano
-    setBits(b, 21, 4, 6);   // month
-    setBits(b, 25, 5, 15);  // day
-    setBits(b, 30, 5, 12);  // hour
-    setBits(b, 35, 6, 30);  // min
-    setBits(b, 50, 3, 2);   // ambiguity
-    setBits(b, 69, 7, 11);  // warning_code
-    setBits(b, 76, 12, 306); // volcano_name
-    setBits(b, 88 + 0 * 23, 23, 13101);
-    setBits(b, 88 + 1 * 23, 23, 14100);
-    setBits(b, 88 + 2 * 23, 23, 22100);
-    // slot 3 = 0 (終端)
-    setBits(b, 214, 6, 1); // Vn = 1
-    setBits(b, 226, 24, crc24qRef(b, 226));
-
-    Frame frame{};
-    for (size_t i = 0; i < 32; ++i) frame.bits[i] = b[i];
-    frame.svid = 193;
-    Decoder dec;
-    Message msg{};
-    REQUIRE(dec.decode(frame, msg, 1718452800u));
-    const Mt43Data* mt43 = msg.getMt43();
-    REQUIRE(mt43 != nullptr);
-    const VolcanoData* vol = mt43->getVolcano();
-    REQUIRE(vol != nullptr);
-    REQUIRE(vol->lg_count == 3);
-    CHECK(vol->local_govs[0] == 13101);
-    CHECK(vol->local_govs[1] == 14100);
-    CHECK(vol->local_govs[2] == 22100);
-}
-#endif
-
 #if (AZARAC_ENABLE_NW_PAC_TSUNAMI)
 TEST_CASE("Decoder: NwPacTsunami decodes height_code and multiple entries") {
     uint8_t b[32] = {};
@@ -1097,31 +941,5 @@ TEST_CASE("Decoder: Seismic decodes multiple entries up to 16") {
     REQUIRE(seis->count == 16);
     CHECK(seis->entries[0].prefecture_code == 1);
     CHECK(seis->entries[15].prefecture_code == 16);
-}
-#endif
-
-#if (AZARAC_ENABLE_DEDUP)
-TEST_CASE("Dedup: LRU evicts strictly oldest timestamp among full ways") {
-    DedupFilter filter;
-    // 同一セットに衝突する AZARAC_DEDUP_WAYS 件を異なる時刻で挿入 (bit 20..23 は fold しても下位 8bit へ届かない)
-    const uint32_t base_t = 100000u;
-    std::vector<DedupKey> keys;
-    for (int i = 0; i < AZARAC_DEDUP_WAYS; ++i) {
-        DedupKey k{43, static_cast<uint32_t>(i + 1u) << 20};
-        keys.push_back(k);
-        CHECK_FALSE(filter.isDuplicate(k, base_t + static_cast<uint32_t>(i) * 100u, 60000u));
-    }
-    // 最古 (index 0) を再アクセスして最新にし、index 1 が最古になるようにする
-    CHECK(filter.isDuplicate(keys[0], base_t + 1000u, 60000u));
-
-    // 新規キーを挿入すると最古の keys[1] が追い出される
-    DedupKey extra{43, static_cast<uint32_t>(AZARAC_DEDUP_WAYS + 1u) << 20};
-    CHECK_FALSE(filter.isDuplicate(extra, base_t + 1100u, 60000u));
-
-    // keys[0] は残り、keys[1] は追い出されている
-    CHECK(filter.isDuplicate(keys[0], base_t + 1200u, 60000u));
-    if (AZARAC_DEDUP_WAYS >= 2) {
-        CHECK_FALSE(filter.isDuplicate(keys[1], base_t + 1300u, 60000u));
-    }
 }
 #endif

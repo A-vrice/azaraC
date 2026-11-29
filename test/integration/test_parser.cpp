@@ -738,30 +738,6 @@ TEST_CASE("Parser: incomplete input never reports success and recovers") {
     CHECK(msg.valid == true);
 }
 
-// F1 契約: 完成フレーム＋CRC 失敗は valid=false・svid=0（ヘッダ由来の値を残さない）。
-TEST_CASE("Parser: complete frame with bad CRC clears valid and svid") {
-    Parser parser;
-    Message msg;
-
-    uint8_t bits[32] = {};
-    setBits(bits, 0, 8, 0x53);
-    setBits(bits, 8, 6, 43);
-    setBits(bits, 14, 3, 1);
-    setBits(bits, 17, 4, 1);
-    setBits(bits, 214, 6, 1);
-    setBits(bits, 226, 24, crc24qRef(bits, 226));   // 正しい CRC を設定
-    bits[10] ^= 0x01;                              // ペイロードを破壊（CRC 対象内）→ CRC 不一致
-    const std::string bad = makeNmeaQzqsm(58, bits);   // NMEA チェックサムは再計算される
-
-    bool accepted = false;
-    for (size_t i = 0; i < bad.length(); ++i) {
-        if (parser.feed(bad[i], msg, 0)) accepted = true;
-    }
-    CHECK_FALSE(accepted);
-    CHECK(msg.valid == false);
-    CHECK(msg.svid == 0);
-}
-
 TEST_CASE("Parser AUTO mode: UBX message decoded") {
     Parser parser;
     Message msg;

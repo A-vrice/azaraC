@@ -116,6 +116,9 @@ TEST_CASE("Time: resolveTime with report_unix=0 returns unix_time=0") {
 TEST_CASE("Time: resolveTime report_unix < 2000-01-01 returns unix_time=0") {
     TimeFields t = TestDecoder::testResolveTime(6, 15, 12, 0, 946684799u);
     CHECK(t.unix_time == 0);  // below 2000-01-01
+
+    TimeFields t2 = TestDecoder::testResolveTime(1, 1, 0, 0, 946684800u);
+    CHECK(t2.unix_time == 946684800u);  // exact 2000-01-01 boundary is valid
 }
 
 // u32 epoch 飽和（F5）: 2106 年超は unix_time だけ 0、暦フィールドは保持

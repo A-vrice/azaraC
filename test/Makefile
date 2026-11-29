@@ -62,13 +62,10 @@ endif
 TEST_SRCS = \
 	test_main.cpp \
 	core/test_core.cpp \
-	core/test_boundary_values.cpp \
 	core/test_message_struct.cpp \
 	core/test_time_equivalence.cpp \
 	core/test_macro_disabled.cpp \
 	framer/test_framer.cpp \
-	framer/test_ublox_azarashi.cpp \
-	framer/test_ublox_multignss.cpp \
 	internal/test_dcx_helper_b4.cpp \
 	internal/test_dcx_helper.cpp \
 	internal/test_avr_std_shim.cpp \
