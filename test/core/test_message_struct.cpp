@@ -304,37 +304,6 @@ TEST_CASE("Mt43Data: 型の切り替え") {
 }
 #endif // AZARAC_ENABLE_EEW
 
-#if (AZARAC_ENABLE_NANKAI)
-TEST_CASE("Mt43Data: コピーコンストラクタ") {
-    Mt43Data data1;
-    data1.report_classification = 1;
-    data1.disaster_category = 4;
-    data1.initAs<NankaiData>();
-
-    Mt43Data data2(data1);
-    CHECK(data2.report_classification == 1);
-    CHECK(data2.disaster_category == 4);
-    CHECK(data2.active_type == Mt43Data::ActiveType::Nankai);
-    CHECK(data2.getNankai() != nullptr);
-}
-#endif
-
-#if (AZARAC_ENABLE_TSUNAMI)
-TEST_CASE("Mt43Data: コピー代入演算子") {
-    Mt43Data data1;
-    data1.report_classification = 2;
-    data1.disaster_category = 5;
-    data1.initAs<TsunamiData>();
-
-    Mt43Data data2;
-    data2 = data1;
-    CHECK(data2.report_classification == 2);
-    CHECK(data2.disaster_category == 5);
-    CHECK(data2.active_type == Mt43Data::ActiveType::Tsunami);
-    CHECK(data2.getTsunami() != nullptr);
-}
-#endif // AZARAC_ENABLE_TSUNAMI
-
 namespace {
 
 // コピー/ムーブで payload の値が失われないことを型ごとに確認するための代表値。
@@ -727,18 +696,26 @@ TEST_CASE("Mt43Data: コピーコンストラクタ - 深いコピー") {
 #if (AZARAC_ENABLE_EEW) && (AZARAC_ENABLE_TYPHOON)
 TEST_CASE("Mt43Data: コピー代入演算子 - 代入先の元データが破棄される") {
     Mt43Data eew;
+    eew.report_classification = 1;
+    eew.disaster_category = 1;
     eew.initAs<EewData>();
     Mt43Data typhoon;
+    typhoon.report_classification = 2;
+    typhoon.disaster_category = 12;
     typhoon.initAs<TyphoonData>();
     setSentinel(typhoon);
 
     eew = typhoon;
+    CHECK(eew.report_classification == 2);
+    CHECK(eew.disaster_category == 12);
     CHECK(eew.active_type == Mt43Data::ActiveType::Typhoon);
     CHECK(eew.getTyphoon() != nullptr);
     checkSentinel(eew);
     CHECK(eew.getEew() == nullptr);  // 型が変わったので nullptr
 
     eew = eew;
+    CHECK(eew.report_classification == 2);
+    CHECK(eew.disaster_category == 12);
     CHECK(eew.active_type == Mt43Data::ActiveType::Typhoon);
     CHECK(eew.getTyphoon() != nullptr);
 }

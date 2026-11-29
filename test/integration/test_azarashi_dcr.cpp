@@ -267,6 +267,36 @@ TEST_CASE("DCR: EEW Long Period Ground Motion - exhaustive") {
 }
 #endif // AZARAC_ENABLE_EEW
 
+#if (AZARAC_ENABLE_HYPOCENTER)
+TEST_CASE("DCR: Hypocenter depth and magnitude boundary codes") {
+    struct Case { uint16_t depth; uint8_t magnitude; };
+    const Case cases[] = {
+        {501, 126}, // depth=501 (501km+), magnitude=126 (不明: 8.0より大きい)
+        {511, 127}, // depth=511 (unknown), magnitude=127 (unknown)
+    };
+    for (const auto& c : cases) {
+        INFO("depth=", c.depth, " magnitude=", static_cast<int>(c.magnitude));
+        uint8_t bits[32] = {};
+        setBits(bits, 0, 8, 0x53);
+        setBits(bits, 8, 6, 43);
+        setBits(bits, 17, 4, 2); // Hypocenter
+        setBits(bits, 96, 9, c.depth);
+        setBits(bits, 105, 7, c.magnitude);
+        setBits(bits, 214, 6, 1);
+        setBits(bits, 226, 24, crc24qRef(bits, 226));
+
+        Message msg{};
+        REQUIRE(decodeNmea(makeNmeaQzqsm(55, bits).c_str(), msg));
+        const Mt43Data* mt43 = msg.getMt43();
+        REQUIRE(mt43 != nullptr);
+        const HypocenterData* hypo = mt43->getHypocenter();
+        REQUIRE(hypo != nullptr);
+        CHECK(hypo->depth == c.depth);
+        CHECK(hypo->magnitude == c.magnitude);
+    }
+}
+#endif // AZARAC_ENABLE_HYPOCENTER
+
 // Tsunami 到達時刻境界値テスト
 
 #if (AZARAC_ENABLE_TSUNAMI)
@@ -379,10 +409,10 @@ TEST_CASE("DCR: Volcano local governments stop at the first zero slot") {
     setBits(bits, 69, 7, 52);      // warning_code
     setBits(bits, 76, 12, 503);    // volcano_name
     setBits(bits, 88 + 0 * 23, 23, 4600000);
-    setBits(bits, 88 + 1 * 23, 23, 0);        // 終端
-    setBits(bits, 88 + 2 * 23, 23, 13101);    // 終端より後ろ（取り込まない）
-    setBits(bits, 88 + 3 * 23, 23, 0);
-    setBits(bits, 88 + 4 * 23, 23, 0);
+    setBits(bits, 88 + 1 * 23, 23, 14100);
+    setBits(bits, 88 + 2 * 23, 23, 22100);
+    setBits(bits, 88 + 3 * 23, 23, 0);        // 終端
+    setBits(bits, 88 + 4 * 23, 23, 13101);    // 終端より後ろ（取り込まない）
     setBits(bits, 214, 6, 1);      // Vn
     setBits(bits, 226, 24, crc24qRef(bits, 226));
 
@@ -400,8 +430,10 @@ TEST_CASE("DCR: Volcano local governments stop at the first zero slot") {
     REQUIRE(vol != nullptr);
     CHECK(vol->warning_code == 52);
     CHECK(vol->volcano_name == 503);
-    CHECK(vol->lg_count == 1);
+    REQUIRE(vol->lg_count == 3);
     CHECK(vol->local_govs[0] == 4600000);
-    CHECK(vol->local_govs[1] == 0);   // 終端より後ろは書き込まない
+    CHECK(vol->local_govs[1] == 14100);
+    CHECK(vol->local_govs[2] == 22100);
+    CHECK(vol->local_govs[3] == 0);   // 終端より後ろは書き込まない
 }
 #endif // AZARAC_ENABLE_VOLCANO

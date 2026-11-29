@@ -116,6 +116,9 @@ TEST_CASE("Time: resolveTime with report_unix=0 returns unix_time=0") {
 TEST_CASE("Time: resolveTime report_unix < 2000-01-01 returns unix_time=0") {
     TimeFields t = TestDecoder::testResolveTime(6, 15, 12, 0, 946684799u);
     CHECK(t.unix_time == 0);  // below 2000-01-01
+
+    TimeFields t2 = TestDecoder::testResolveTime(1, 1, 0, 0, 946684800u);
+    CHECK(t2.unix_time == 946684800u);  // exact 2000-01-01 boundary is valid
 }
 
 // u32 epoch 飽和（F5）: 2106 年超は unix_time だけ 0、暦フィールドは保持
@@ -624,13 +627,24 @@ TEST_CASE("Time: resolveTime invariants sweep (no silent date change, no future 
         }
     }
     CHECK(checked > 10000);   // 掃引が実行されたことの自己検証
-    // (4) 範囲外
+    // (4) 範囲外（unix_time だけでなく day/hour/minute も 0 クリアされること）
     const uint32_t base = daysFromCivil(2024, 6, 15) * 86400u;
-    CHECK(TestDecoder::testResolveTime(0, 0, 12, 0, base).unix_time == 0);
-    CHECK(TestDecoder::testResolveTime(0, 32, 12, 0, base).unix_time == 0);
-    CHECK(TestDecoder::testResolveTime(13, 1, 12, 0, base).unix_time == 0);
-    CHECK(TestDecoder::testResolveTime(1, 1, 24, 0, base).unix_time == 0);
-    CHECK(TestDecoder::testResolveTime(1, 1, 12, 60, base).unix_time == 0);
+    struct InvalidCase { uint8_t month, day, hour, minute; const char* name; };
+    const InvalidCase invalid_cases[] = {
+        {0,  0,  12, 0,  "month=0,day=0"},
+        {0,  32, 12, 0,  "month=0,day=32"},
+        {13, 1,  12, 0,  "month=13"},
+        {1,  1,  24, 0,  "hour=24"},
+        {1,  1,  12, 60, "minute=60"},
+    };
+    for (const auto& c : invalid_cases) {
+        INFO(c.name);
+        TimeFields t = TestDecoder::testResolveTime(c.month, c.day, c.hour, c.minute, base);
+        CHECK(t.day == 0);
+        CHECK(t.hour == 0);
+        CHECK(t.minute == 0);
+        CHECK(t.unix_time == 0);
+    }
 }
 
 TEST_CASE("Time: century leap year boundaries (2000 valid, 2100 invalid)") {

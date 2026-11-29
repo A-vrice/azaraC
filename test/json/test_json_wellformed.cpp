@@ -315,6 +315,68 @@ TEST_CASE("JSON well-formedness: MT44 DCX") {
     StringPrint sp;
     internal::JsonSerializer::serialize(m, sp);
     checkWellFormed(sp.str(), "MT44");
+
+    SUBCASE("JAlert prefecture mode") {
+        Message jm{};
+        jm.svid = 193;
+        jm.crc24 = 0xABCDEF;
+        jm.msg_type = 44;
+        jm.initPayload<Mt44Data>();
+        Mt44Data* j = jm.getMt44();
+        REQUIRE(j != nullptr);
+        j->service_kind = Mt44ServiceKind::JAlert;
+        j->is_null_message = false;
+        j->ex_kind = ExtendedKind::JAlert;
+        j->camf.a1 = 1; j->camf.a2 = 111; j->camf.a3 = 2;
+        j->camf.a4 = 5; j->camf.a5 = 3;
+        j->ex.ex_jalert.ex8 = 0;
+        j->ex.ex_jalert.ex9 = 7;
+        j->ex.ex_jalert.vn = 1;
+        j->mt44_decoded.jalert_prefecture_mode = true;
+        j->mt44_decoded.prefecture_count = 3;
+        j->mt44_decoded.prefecture_positions[0] = 47;
+        j->mt44_decoded.prefecture_positions[1] = 46;
+        j->mt44_decoded.prefecture_positions[2] = 45;
+        StringPrint jsp;
+        internal::JsonSerializer::serialize(jm, jsp);
+        checkWellFormed(jsp.str(), "MT44 JAlert prefecture");
+    }
+
+    SUBCASE("JAlert city mode") {
+        Message jm{};
+        jm.svid = 193;
+        jm.crc24 = 0xABCDEF;
+        jm.msg_type = 44;
+        jm.initPayload<Mt44Data>();
+        Mt44Data* j = jm.getMt44();
+        REQUIRE(j != nullptr);
+        j->service_kind = Mt44ServiceKind::JAlert;
+        j->is_null_message = false;
+        j->ex_kind = ExtendedKind::JAlert;
+        j->camf.a1 = 1; j->camf.a2 = 111; j->camf.a3 = 1;
+        j->camf.a4 = 10; j->camf.a5 = 3;
+        j->ex.ex_jalert.ex8 = 1;
+        j->ex.ex_jalert.ex9 = 7;
+        j->ex.ex_jalert.vn = 1;
+        j->mt44_decoded.jalert_prefecture_mode = false;
+        j->mt44_decoded.city_code_count = 3;
+        j->mt44_decoded.city_codes[0] = 1101;
+        j->mt44_decoded.city_codes[1] = 1102;
+        j->mt44_decoded.city_codes[2] = 47101;
+        StringPrint jsp;
+        internal::JsonSerializer::serialize(jm, jsp);
+        checkWellFormed(jsp.str(), "MT44 JAlert city");
+    }
+
+    SUBCASE("JAlert real vector (47 prefectures)") {
+        Message msg{};
+        REQUIRE(decodeNmea(
+            "$QZQSM,55,53B0840DE31188FC208600000000000000001FFFFFFFFFFFC00000120738628*00",
+            msg));
+        StringPrint jsp;
+        internal::JsonSerializer::serialize(msg, jsp);
+        checkWellFormed(jsp.str(), "MT44 JAlert 47pref");
+    }
 }
 #endif // AZARAC_ENABLE_DCX_CAMF
 
