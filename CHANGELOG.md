@@ -12,6 +12,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - カスタムフレーマは公開ヘッダ `<IFramer.h>` と `<Frame.h>` の `azaraC::IFramer` / `azaraC::Frame` に切り替える。
 - 南海トラフの集約進捗は `getNankaiBuffer()` ではなく `getNankaiProgress()` で取得する。
 - `AZARAC_ENABLE_*` で無効化した MT=43 カテゴリの型とアクセサはコンパイルから除外される。
+- JSON の `schema_version` は 2 → 3。津波の `data.notifications` が追加され、通知がない場合も空配列を出力する。
 - 非 AVR の `AZARAC_NANKAI_BUFFERS` の既定値は 1 → 2。既定構成の `Parser` は約 5.4 KB → ホスト実測 6,624 B となるため、対象ボードとビルド設定で RAM を再計測する。
 
 詳しくは [v3 移行ガイド](docs/migration-v3.md) を参照。

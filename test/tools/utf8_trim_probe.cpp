@@ -59,8 +59,10 @@ void expect_utf8_complete(std::string_view v, const char* what) {
 
 int main() {
     using azaraC::def::azarac_pgm_ptr;
+    using azaraC::def::azarac_pgm_join3;
     using azaraC::def::azarac_utf8_trim_len;
     using azaraC::def::azarac_pgm_join_z;
+    using azaraC::def::azarac_pgm_view_z;
 
     // 完全な文字列は変更しない。
     expect_len(azarac_utf8_trim_len(nullptr, 3), 0, "null input");
@@ -75,6 +77,7 @@ int main() {
 
     // 不正な先頭バイトは落とす。
     expect_len(azarac_utf8_trim_len("\xFF", 1), 0, "invalid lead byte dropped");
+    expect_len(azarac_utf8_trim_len("\x80", 1), 0, "orphan continuation dropped");
 
     // バッファ 64 B の打ち切り: 62 'a' + あ(3 B) = 65 B は 63 B で切れ、UTF-8 境界の 62 B に丸まる。
     // 2 本目の断片は空。
@@ -82,6 +85,15 @@ int main() {
     char a[] = "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\xE3\x81\x82";
     expect_fill(azarac_pgm_join_z(AZARAC_PGM_PTR(a), AZARAC_PGM_PTR(kNone)), 62, 'a', "join_z truncation");
     expect_utf8_complete(azarac_pgm_join_z(AZARAC_PGM_PTR(a), AZARAC_PGM_PTR(kNone)), "join_z output");
+    static const char kTail[] = "tail";
+    expect_fill(azarac_pgm_join3(AZARAC_PGM_PTR(kNone), AZARAC_PGM_PTR(a), AZARAC_PGM_PTR(kTail)), 62, 'a', "join3 truncation");
+    expect_fill(azarac_pgm_view_z(AZARAC_PGM_PTR(a)), 62, 'a', "view_z truncation");
+#ifdef __AVR__
+    using azaraC::def::azarac_pgm_copy;
+    using azaraC::def::azarac_pgm_view;
+    expect_fill(azarac_pgm_view(AZARAC_PGM_PTR(a), 65), 62, 'a', "view truncation");
+    expect_fill(azarac_pgm_copy(AZARAC_PGM_PTR(a)), 62, 'a', "copy truncation");
+#endif
 
     // 境界にちょうど収まる 63 B は切り捨てない。
     char b[] = "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb\xE3\x81\x82";

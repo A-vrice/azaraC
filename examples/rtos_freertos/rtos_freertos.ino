@@ -58,6 +58,10 @@ static constexpr UBaseType_t kOutputTaskPriority = 1;
 // Nankai の aggregated_text_ptr は Parser 内部への借用ポインタなのでキューには載せない（processByte を参照）。
 static QueueHandle_t g_readyQueue = nullptr;
 static QueueHandle_t g_freeQueue = nullptr;
+static StaticQueue_t g_readyQueueBuffer;
+static StaticQueue_t g_freeQueueBuffer;
+static uint8_t g_readyQueueStorage[kQueueSize];
+static uint8_t g_freeQueueStorage[kQueueSize];
 static azaraC::Message g_messageSlots[kQueueSize];
 
 // Serial は RX タスク（集約済み南海トラフ）と Output タスク（キュー・統計）の両方から書く。
@@ -212,8 +216,8 @@ void setup() {
         }
     }
 
-    g_readyQueue = xQueueCreate(kQueueSize, sizeof(uint8_t));
-    g_freeQueue = xQueueCreate(kQueueSize, sizeof(uint8_t));
+    g_readyQueue = xQueueCreateStatic(kQueueSize, sizeof(uint8_t), g_readyQueueStorage, &g_readyQueueBuffer);
+    g_freeQueue = xQueueCreateStatic(kQueueSize, sizeof(uint8_t), g_freeQueueStorage, &g_freeQueueBuffer);
     if (g_readyQueue == nullptr || g_freeQueue == nullptr) {
         Serial.println(F("[ERROR] Failed to create message queue!"));
         // エラー時は停止

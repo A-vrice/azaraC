@@ -148,7 +148,7 @@ MT=44 は定義表が約 100 KB あるため既定の AVR プリセットでは�
 
 ```
 [MT44] svid=184 service=J-Alert a1=1 a2=111 a3=2 center=35.681236,139.767125 radius_km=120 prefectures=3 cities=0
-{"schema_version":2,"svid":184,"msg_type":44,"crc24":"0x00074DAD","data":{...}}
+{"schema_version":3,"svid":184,"msg_type":44,"crc24":"0x00074DAD","data":{...}}
 ```
 
 ---

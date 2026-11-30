@@ -65,7 +65,7 @@ bool serializeMarine(const Mt43Data* d, Print& out);
 void JsonSerializer::serialize(const Message& msg, Print& out) {
     using namespace azaraC::def;
     out.print('{');
-    wf_u(out, AZARAC_KEY("schema_version"), 2);
+    wf_u(out, AZARAC_KEY("schema_version"), 3);
     wf_u(out, AZARAC_KEY("svid"),     msg.svid);
     wf_u(out, AZARAC_KEY("msg_type"), msg.msg_type);
     wf_x(out, AZARAC_KEY("crc24"),    msg.crc24);
