@@ -8,3 +8,5 @@ namespace azaraC {
 }
 
 } // namespace azaraC
+
+// label 適用後の再レビュー可否を確認するための probe コメント。
