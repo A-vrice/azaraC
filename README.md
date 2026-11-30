@@ -66,9 +66,9 @@ git clone https://github.com/A-vrice/azaraC <PROJECT_DIR>/.pio/libdeps/<TARGET_B
 ## コミュニティ
 
 バグ報告、機能要望、ドキュメント改善を歓迎します。
-参加するときは[行動規範](CODE_OF_CONDUCT.md)を守り、貢献の進め方は[コントリビューションガイド](CONTRIBUTING.md)を参照してください。
+参加するときは[行動規範](https://github.com/A-vrice/azaraC/blob/main/CODE_OF_CONDUCT.md)を守り、貢献の進め方は[コントリビューションガイド](https://github.com/A-vrice/azaraC/blob/main/CONTRIBUTING.md)を参照してください。
 Issue と Pull Request にはテンプレートを用意しています。
-セキュリティ上の問題は公開せず、[セキュリティポリシー](.github/SECURITY.md)の手順で報告してください。
+セキュリティ上の問題は公開せず、[セキュリティポリシー](https://github.com/A-vrice/azaraC/security/policy)の手順で報告してください。
 
 ## ライセンス
 
@@ -82,4 +82,4 @@ Issue と Pull Request にはテンプレートを用意しています。
 ## 問い合わせ
 
 不具合や疑問点は[Issue](https://github.com/A-vrice/azaraC/issues/new/choose)または[作者メールアドレス](mailto:azaraC@vrice.f5.si)までお願いします。
-セキュリティ上の問題は公開の Issue ではなく、[セキュリティポリシー](.github/SECURITY.md)に記載の連絡先へお願いします。
+セキュリティ上の問題は公開の Issue ではなく、[セキュリティポリシー](https://github.com/A-vrice/azaraC/security/policy)に記載の連絡先へお願いします。
