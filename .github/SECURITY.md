@@ -1,5 +1,9 @@
 # Security Policy
 
+> 日本語: 脆弱性を発見した場合は公開の Issue に書かず、[azaraC+security@vrice.f5.si](mailto:azaraC+security@vrice.f5.si) へ報告してください。
+> 初回返信は 72 時間以内を目安とします。
+> 詳細な手順は以下の本文を確認してください。
+
 ## Supported Versions
 
 | Version | Supported          |
@@ -40,24 +44,25 @@ All dependency updates are reviewed and merged only after passing CI tests.
 ### Verifying a release
 
 ```bash
-# 1. Download the release assets (e.g. v2.0.0)
-gh release download v2.0.0 --repo A-vrice/azaraC
-# contains: azaraC-2.0.0.tar.gz, azaraC-2.0.0.zip, multiple.intoto.jsonl
+# 1. Download the release assets (e.g. v2.1.0)
+gh release download v2.1.0 --repo A-vrice/azaraC
+# contains: azaraC-2.1.0.tar.gz, azaraC-2.1.0.zip, multiple.intoto.jsonl
 
 # 2. Verify SLSA provenance (requires slsa-verifier)
-slsa-verifier verify-artifact azaraC-2.0.0.tar.gz \
+slsa-verifier verify-artifact azaraC-2.1.0.tar.gz \
   --provenance-path multiple.intoto.jsonl \
   --source-uri github.com/A-vrice/azaraC \
-  --source-tag v2.0.0
+  --source-tag v2.1.0
 
 # 3. (alternative) Verify Sigstore attestation
-gh attestation verify azaraC-2.0.0.tar.gz --repo A-vrice/azaraC
+gh attestation verify azaraC-2.1.0.tar.gz --repo A-vrice/azaraC
 ```
 
 ## Scope
 
 This security policy covers the azaraC library code distributed via GitHub Releases.
 It does not cover:
+
 - Third-party libraries or dependencies
 - Hardware implementations using this library
 - Applications built with this library
