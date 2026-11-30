@@ -1,0 +1,69 @@
+name: バグ報告
+description: デコード結果、コンパイル、実行時動作の問題を報告する
+title: "[Bug]: "
+labels: ["bug"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        報告ありがとうございます。
+        セキュリティ上の問題は公開せず、[セキュリティポリシー](https://github.com/A-vrice/azaraC/security/policy)の手順で連絡してください。
+  - type: textarea
+    id: summary
+    attributes:
+      label: 何が起きましたか？
+      description: 期待した結果と実際の結果を書いてください。
+    validations:
+      required: true
+  - type: textarea
+    id: reproduction
+    attributes:
+      label: 再現手順
+      description: 最小限のスケッチ、入力データ、ビルド手順など、確認した人が同じ状態を作れる情報を書いてください。
+      placeholder: |
+        1. ...
+        2. ...
+        3. ...
+    validations:
+      required: true
+  - type: input
+    id: version
+    attributes:
+      label: azaraC のバージョン
+      description: Arduino Library Manager / PlatformIO のバージョン、または git のコミットを書いてください。
+      placeholder: "例: 2.1.0"
+    validations:
+      required: true
+  - type: textarea
+    id: environment
+    attributes:
+      label: 実行環境
+      description: ボード、Arduino core / PlatformIO、IDE、コンパイラ、受信機などを書いてください。
+      placeholder: |
+        ボード: Arduino Mega 2560
+        Arduino core: AVR 1.8.x
+        受信機: u-blox ...
+    validations:
+      required: true
+  - type: textarea
+    id: input-data
+    attributes:
+      label: 入力データ
+      description: デコードの問題では、NMEA 文、UBX フレーム、`.l1s` の該当部分などを貼ってください。長い場合は必要な部分だけで構いません。
+    validations:
+      required: false
+  - type: textarea
+    id: logs
+    attributes:
+      label: 出力・ログ
+      description: シリアル出力、JSON、コンパイルエラーなどを貼ってください。
+      render: shell
+    validations:
+      required: false
+  - type: textarea
+    id: additional-context
+    attributes:
+      label: 補足
+      description: 仕様書の該当箇所、azarashi との差分、既に試したことなどがあれば書いてください。
+    validations:
+      required: false

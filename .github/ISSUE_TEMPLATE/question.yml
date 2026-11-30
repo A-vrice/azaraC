@@ -1,0 +1,31 @@
+name: 質問
+description: 使い方、設定、仕様の解釈について質問する
+title: "[Question]: "
+labels: ["question"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        質問の前に [はじめに](https://github.com/A-vrice/azaraC/blob/main/docs/getting-started.md) と [API リファレンス](https://github.com/A-vrice/azaraC/blob/main/docs/api-reference.md) も確認してください。
+        セキュリティに関わる内容は公開せず、[セキュリティポリシー](https://github.com/A-vrice/azaraC/security/policy)の手順で連絡してください。
+  - type: textarea
+    id: question
+    attributes:
+      label: 質問
+      description: 知りたいことを具体的に書いてください。
+    validations:
+      required: true
+  - type: textarea
+    id: context
+    attributes:
+      label: 背景・やりたいこと
+      description: 実現したい構成、試したコード、読んだドキュメントなどを書いてください。
+    validations:
+      required: false
+  - type: textarea
+    id: environment
+    attributes:
+      label: 環境
+      description: ボード、azaraC のバージョン、Arduino core / PlatformIO などが関係する場合は書いてください。
+    validations:
+      required: false

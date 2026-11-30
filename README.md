@@ -63,6 +63,13 @@ git clone https://github.com/A-vrice/azaraC <PROJECT_DIR>/.pio/libdeps/<TARGET_B
 - [アーキテクチャ](docs/architecture.md)
 - [開発者ガイド（ビルド・テストなど）](docs/developer-guide.md)
 
+## コミュニティ
+
+バグ報告、機能要望、ドキュメント改善を歓迎します。
+参加するときは[行動規範](CODE_OF_CONDUCT.md)を守り、貢献の進め方は[コントリビューションガイド](CONTRIBUTING.md)を参照してください。
+Issue と Pull Request にはテンプレートを用意しています。
+セキュリティ上の問題は公開せず、[セキュリティポリシー](.github/SECURITY.md)の手順で報告してください。
+
 ## ライセンス
 
 [MIT](LICENSE)
@@ -70,8 +77,9 @@ git clone https://github.com/A-vrice/azaraC <PROJECT_DIR>/.pio/libdeps/<TARGET_B
 本ライブラリは非公式なものであり，準天頂衛星システムサービス株式会社，JAXA，その他公共機関など「みちびき」に関連する組織，ならびにNBTK氏の提供するazarashiとは一切関係ありません。
 また本ライブラリは現状有姿で提供され，あるふぁ米およびそのコントリビューターは，受信したメッセージや本ライブラリの出力内容の正確性，完全性，その他のいかなるものについても保証しません。
 本ライブラリを使用したことによるいかなる損害についても責任は負いかねます。
-また，本ライブラリを利用される際はQSSの免責条項[参考](https://qzss.go.jp/technical/dod/dc-report/users-manual_agree.html)を確認することを推奨します。
+また，本ライブラリを利用される際はQZSSの免責条項[参考](https://qzss.go.jp/technical/dod/dc-report/users-manual_agree.html)を確認することを推奨します。
 
 ## 問い合わせ
 
-不具合や、疑問点は[Issue](https://github.com/A-vrice/azaraC/issues)または[作者メールアドレス](mailto:azaraC@vrice.f5.si)までお願いします。
+不具合や疑問点は[Issue](https://github.com/A-vrice/azaraC/issues/new/choose)または[作者メールアドレス](mailto:azaraC@vrice.f5.si)までお願いします。
+セキュリティ上の問題は公開の Issue ではなく、[セキュリティポリシー](.github/SECURITY.md)に記載の連絡先へお願いします。

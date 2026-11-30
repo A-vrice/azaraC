@@ -1,0 +1,8 @@
+blank_issues_enabled: true
+contact_links:
+  - name: セキュリティ脆弱性の報告
+    url: https://github.com/A-vrice/azaraC/security/policy
+    about: 脆弱性は公開 Issue に書かず、セキュリティポリシーの手順で報告してください
+  - name: azaraC ドキュメント
+    url: https://github.com/A-vrice/azaraC/tree/main/docs
+    about: クイックスタート、API リファレンス、開発者ガイドを確認できます
