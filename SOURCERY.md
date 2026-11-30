@@ -22,8 +22,17 @@ azarashi の Python 実装を移植したもので、MT=43 (DCR/QZQSM) と MT=44
 - 仕様書 (`qzss-specs/`) はリポジトリに含めていないので、その引用を求めない。
 - 判断材料は `src/definition/` の定義テーブル、`docs/`、既存実装とする。
 
+## レビュー対象外
+
+- `src/definition/*.h` の生成済み定義テーブルにはコメントしない。
+- `src/definition/manual/` 配下の `ublox_qzss_svid_prn_map.h` と `qzss_dcx_camf_a3_provider_identifier.h` は手書きなので通常のレビュー対象とする。
+- `test/doctest.h` にはコメントしない。
+- `test/data/*.json` にはコメントしない。
+- `test/data/nankai_pages_generated.h` と `test/data/test_realdata_generated.cpp` にはコメントしない。
+- `test/data/test_realdata_anchors.cpp` は手書きなので通常のレビュー対象とする。
+
 ## 自動生成ファイル
 
-- `src/definition/*.h` は `scripts/gen/gen_definitions.py` が azarashi から生成する自動生成物なので、手編集を求めず生成器側の問題として扱う。
-- `src/definition/manual/` 配下の `ublox_qzss_svid_prn_map.h` と `qzss_dcx_camf_a3_provider_identifier.h` は手書き（`SKIP_MODULES` で生成対象外）なので、通常のレビュー対象とする。
-- `test/data/` 配下はテストデータおよび生成済み fixture なので、実装コードと同じ基準でリファクタリングを提案しない。
+- `src/definition/*.h` は `scripts/gen/gen_definitions.py` が azarashi から生成する自動生成物である。
+- 生成済みファイルに現れた問題の原因は生成器側の問題として扱う。
+- `src/definition/manual/` 配下は `SKIP_MODULES` で生成対象外なので自動生成物として扱わない。
