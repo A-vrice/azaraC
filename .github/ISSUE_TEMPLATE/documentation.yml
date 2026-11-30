@@ -1,0 +1,27 @@
+name: ドキュメント改善
+description: README、docs、examples の誤りや分かりにくさを報告する
+title: "[Docs]: "
+labels: ["documentation"]
+body:
+  - type: input
+    id: page
+    attributes:
+      label: 対象ページ・ファイル
+      description: 該当するドキュメントや examples のパス / URL を書いてください。
+      placeholder: "例: docs/getting-started.md"
+    validations:
+      required: true
+  - type: textarea
+    id: problem
+    attributes:
+      label: 問題点
+      description: 誤り、古い手順、不足している情報、分かりにくい箇所を書いてください。
+    validations:
+      required: true
+  - type: textarea
+    id: proposal
+    attributes:
+      label: 改善案
+      description: 修正後の文章や構成の案があれば書いてください。
+    validations:
+      required: false
