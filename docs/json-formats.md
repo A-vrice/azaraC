@@ -4,7 +4,7 @@ azaraCの `JsonSerializer`（C++ / `Print&`）が出力するJSONと、基本的
 両者で対象が異なる（組込み向けの最小表現か、Python側の完全レコードか）ため、優劣ではなく用途に応じた選択になる。
 本ドキュメントはazaraCのスキーマを示し、2ライブラリの差分を整理する。
 
-ルートの `schema_version` は `2`。スキーマを変える変更のときのみ上げる。
+ルートの `schema_version` は `3`。スキーマを変える変更のときのみ上げる。
 
 本書の数値は `test/data/*_vectors.json` のNMEA 228通（MT=43 98通 / MT=44 130通）で測る（§2.6）。
 
@@ -15,13 +15,13 @@ azaraCの `JsonSerializer`（C++ / `Print&`）が出力するJSONと、基本的
 直下の構造はMTによって変わる。本文（電文の内容）は常に `data` の中に入る。
 
 ```json
-{"schema_version":2,"svid":186,"msg_type":43,"crc24":"0x00F92C3F",
+{"schema_version":3,"svid":186,"msg_type":43,"crc24":"0x00F92C3F",
  "report_classification":1,"report_classification_label":"最優先",
  "disaster_category":5,"disaster_category_label":"津波",
  "information_type":0,"information_type_label":"発表",
  "version":1,"report_time":{…},"data":{…}}
 
-{"schema_version":2,"svid":184,"msg_type":44,"crc24":"0x00074DAD","data":{…}}
+{"schema_version":3,"svid":184,"msg_type":44,"crc24":"0x00074DAD","data":{…}}
 ```
 
 デコードに失敗した場合の `note` は以下の通り。
@@ -37,7 +37,7 @@ azaraCの `JsonSerializer`（C++ / `Print&`）が出力するJSONと、基本的
 
 | キー | 型 | 内容 |
 |---|---|---|
-| `schema_version` | int | 常に2 |
+| `schema_version` | int | 常に3 |
 | `svid` | int | QZSS L1S PRN。`NmeaFramer` は受理したSatellite IDを `\| 0x80` で正規化（53→181, 54→182, 55–63→183–191）。64–99は6bit外なので拒否し、0–52は通すがPRN 128–180で契約外。`UbxFramer` は `ublox_qzss_svid_prn_map` で変換（1–4→183–186、7→189）し、表に無い `svId` は入力値のまま通す |
 | `msg_type` | int | 43 / 44 |
 | `crc24` | str | `"0x00F92C3F"`。azarashiの出力には無い |
@@ -225,7 +225,7 @@ azarashiは同コードを `status: "undefined"` として区別する。
 
 | 概念 | azarashi 0.17.1 | azaraC | 差 |
 |---|---|---|---|
-| スキーマ | `schema_version: 2`（0.17.1のJSON v2） | `schema_version: 2` | 値は同じだが版数は独立。azarashiのv2とazaraCのv2は別々に定めた版数で、意味は対応しない |
+| スキーマ | `schema_version: 2`（0.17.1のJSON v2） | `schema_version: 3` | azarashiとazaraCの版数は独立しており、意味は対応しない |
 | バージョン（DCRの `Vn`） | `data.version: {status, value}` | `version: 1`（MT=43のみ） | azaraCはDCRの `Vn` だけを `version` として運ぶ |
 | 種別 | `type: "qzss.dcr.tsunami"` | `msg_type: 43` + `disaster_category` | azaraCは数値の組合せ |
 | 訓練/試験 | `is_test: true` | なし | azaraCでは利用側が `report_classification == 7` で判定する |

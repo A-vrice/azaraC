@@ -16,7 +16,7 @@ reviews:
     - "!test/data/**"
     - "!test/cppcheck_report.xml"
     - "!test/coverage_report.json"
-    - "test/fuzz/corpus/**"
+    - "!test/fuzz/corpus/**"
   auto_review:
     enabled: true
     drafts: false

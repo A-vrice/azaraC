@@ -27,6 +27,10 @@ if (parser.getNankaiProgress(key, progress)) {
 
 `AZARAC_ENABLE_DCX_CAMF=0` は例外で、`Mt44Data` と `getMt44()` は残り、`getMt44()` は常に `nullptr` を返します。
 
+## JSON スキーマ
+
+`toJson()` の出力は MT=43・44 ともに `schema_version: 3` になります。津波（MT=43）の `data` に `notifications` 配列が追加され、通知がない場合も空配列を出力します。厳密に検証する読み手は、従来の出力を版2、新しい出力を版3として扱ってください。構造は [JSON出力仕様](json-formats.md) を参照してください。
+
 ## 非 AVR の Parser RAM
 
 非 AVR で南海トラフを有効にしたときの `AZARAC_NANKAI_BUFFERS` の既定値は 1 から 2 になり、実警報と訓練・試験を並行して集約できます。既定構成の `Parser` は約 5.4 KB からホスト実測 6,624 B になります。実際の RAM 使用量は対象ボード、コンパイラ、ビルド設定によって異なるため、更新後に再計測してください。RAM を優先する場合は、全翻訳単位に `-DAZARAC_NANKAI_BUFFERS=1` を指定して同時集約数を 1 に戻せます。AVR プリセットは 1 のままで、南海トラフ自体は既定で無効です。
