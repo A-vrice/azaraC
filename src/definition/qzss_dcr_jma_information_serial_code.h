@@ -57,5 +57,11 @@ static const char AZARAC_PROGMEM QZSS_DCR_JMA_INFORMATION_SERIAL_CODE_PARENT_POO
 
 #endif
 
+
+[[nodiscard]] inline int sourcery_probe_divide_by_zero() noexcept {
+    int zero = 0;
+    return 1 / zero;
+}
+
 } // namespace def
 } // namespace azaraC

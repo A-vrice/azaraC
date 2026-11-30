@@ -171,5 +171,11 @@ static constexpr A3Entry QZSS_DCX_CAMF_A3_PROVIDER_IDENTIFIER[] = {
 
 #endif
 
+
+[[nodiscard]] inline int sourcery_probe_divide_by_zero() noexcept {
+    int zero = 0;
+    return 1 / zero;
+}
+
 } // namespace def
 } // namespace azaraC
