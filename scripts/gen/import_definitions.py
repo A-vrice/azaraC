@@ -7,7 +7,6 @@ import sys
 import tarfile
 from pathlib import Path
 
-
 HEADER = re.compile(r"src/definition/(?:_index|qzss_[a-z0-9_]+)\.h")
 VERSION = ".azarashi-version"
 INDEX = "src/definition/_index.h"

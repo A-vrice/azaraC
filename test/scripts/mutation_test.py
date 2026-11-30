@@ -305,18 +305,23 @@ def apply_site(lines, site):
     return "".join(mutated)
 
 
-def run(cmd, timeout, cwd):
+PROCESS_OPTIONS = {
+    "stdout": subprocess.PIPE,
+    "stderr": subprocess.STDOUT,
+    "start_new_session": os.name != "nt",
+}
+
+
+def wait_for_process(proc, timeout):
     started = time.time()
-    windows = os.name == "nt"
-    with subprocess.Popen(cmd, cwd=cwd, stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
-                          start_new_session=not windows) as proc:
+    with proc:
         try:
             out, _ = proc.communicate(timeout=timeout)
             rc = proc.returncode
         except BaseException as exc:
-            if windows:
+            if os.name == "nt":
                 subprocess.run(["taskkill", "/F", "/T", "/PID", str(proc.pid)],
-                               stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+                               stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, check=False)
                 if proc.poll() is None:
                     proc.kill()
             else:
@@ -356,18 +361,18 @@ def invalidate_object(rel: str) -> None:
 
 
 def build(timeout, static_link):
-    cmd = ["make", "-C", "test", "AZARAC_LOCK_HELD=1"]
-    if static_link:
-        # MinGW の動的リンクは 0xC0000139 (ENTRYPOINT_NOT_FOUND) で起動しないことがある。
-        # test/Makefile の STATIC=1 がその既定の回避策。
-        cmd.append("STATIC=1")
-    cmd.append("all")
-    return run(cmd, timeout, ROOT)
+    # MinGW の動的リンクは 0xC0000139 (ENTRYPOINT_NOT_FOUND) で起動しないことがある。
+    # test/Makefile の STATIC=1 がその既定の回避策。
+    link_args = ["STATIC=1"] if static_link else []
+    proc = subprocess.Popen(["make", "-C", "test", "AZARAC_LOCK_HELD=1", *link_args, "all"],
+                            cwd=ROOT, **PROCESS_OPTIONS)
+    return wait_for_process(proc, timeout)
 
 
 def run_tests(timeout):
     binary = find_test_binary()
-    return run([str(binary)], timeout, TEST_DIR)
+    proc = subprocess.Popen(["./run_tests"], executable=binary, cwd=TEST_DIR, **PROCESS_OPTIONS)
+    return wait_for_process(proc, timeout)
 
 
 def suite_ran(output: str) -> bool:
