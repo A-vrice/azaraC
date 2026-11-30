@@ -1,17 +1,26 @@
 # Sourcery レビュー設定
 
-azaraC は準天頂衛星みちびき (QZSS) L1S の災害通報メッセージをデコードする Arduino 向け C++17 ライブラリである。azarashi の Python 実装を移植したもので、MT=43 (DCR/QZQSM) と MT=44 (DCX/CAMF) を扱う。
+azaraC は準天頂衛星みちびき (QZSS) L1S の災害通報メッセージをデコードする Arduino 向け C++17 ライブラリである。
+azarashi の Python 実装を移植したもので、MT=43 (DCR/QZQSM) と MT=44 (DCX/CAMF) を扱う。
 
 ## レビュー方針
 
 - 指摘は日本語で行う。
-- 組込み制約としてヒープ確保を禁止する。`new` / `delete` / `malloc` と、確保を伴う標準ライブラリ (`std::string`, `std::vector`, `std::function`, `std::map` など) の導入を指摘する。
-- 出力は `Print&` 経由で行い、例外を送出しない。動的確保がないことは `make -C test test-no-alloc`（`--wrap` によるカウンタ）で検証している。
-- C++17 未満の記法や Arduino 互換を壊す機能の追加を指摘する。外部依存はゼロを保つ。
-- デコード結果の JSON は互換性が重要。フィールドの追加・改名・削除は `docs/json-formats.md` と CHANGELOG の `schema_version` に従う破壊的変更として扱い、根拠を示す。
+- 組込み制約としてヒープ確保を禁止する。
+- `new` / `delete` / `malloc` と、確保を伴う標準ライブラリ (`std::string`, `std::vector`, `std::function`, `std::map` など) の導入を指摘する。
+- 出力は `Print&` 経由で行う。
+- 例外を送出しない。
+- 動的確保がないことは `make -C test test-no-alloc`（`--wrap` によるカウンタ）で検証している。
+- C++17 未満の記法や Arduino 互換を壊す機能の追加を指摘する。
+- 外部依存はゼロを保つ。
+- デコード結果の JSON は互換性が重要。
+- フィールドの追加・改名・削除は `docs/json-formats.md` と CHANGELOG の `schema_version` に従う破壊的変更として扱い、根拠を示す。
 - 「表に該当なし」と「定義済みの空ラベル」、未解決時刻の `null` など、センチネル値の区別を潰す変更を指摘する。
-- テストは `make -C test run`（doctest 2.x）で実行する。テストを通すために期待値を緩める変更や不要に書き換える変更を指摘する。テストは誤った実装を落とすためのものである。
-- 仕様書 (`qzss-specs/`) はリポジトリに含めていないので、その引用を求めない。判断材料は `src/definition/` の定義テーブル、`docs/`、既存実装とする。
+- テストは `make -C test run`（doctest 2.x）で実行する。
+- テストを通すために期待値を緩める変更や不要に書き換える変更を指摘する。
+- テストは誤った実装を落とすためのものである。
+- 仕様書 (`qzss-specs/`) はリポジトリに含めていないので、その引用を求めない。
+- 判断材料は `src/definition/` の定義テーブル、`docs/`、既存実装とする。
 
 ## 自動生成ファイル
 

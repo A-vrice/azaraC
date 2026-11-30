@@ -2,7 +2,8 @@
 # 現在の AI レビューに対するリポジトリ固有のルールは SOURCERY.md に記載する。
 
 ignore:
-  # scripts/gen/gen_definitions.py による自動生成物。manual/ 配下は対象外にしない。
+  # scripts/gen/gen_definitions.py による自動生成物。
+  # manual/ 配下は対象外にしない。
   - src/definition/*.h
   # 第三者製テストフレームワーク。
   - test/doctest.h
