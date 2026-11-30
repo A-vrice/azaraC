@@ -2,8 +2,7 @@
 """gen_fuzz_corpus.py — コミット済みベクタ JSON から libFuzzer のシードコーパスを生成する。
 
 入力: test/data/{dcr,dcx,nankai}_vectors.json（nmea 文字列と params.message = 250bit フレームの 64 桁 hex）
-出力: test/fuzz/corpus/{nmea_,raw_,ubx_}<sha256(元データ)[:16]>
-先頭バイトは fuzz_libfuzzer.cpp の経路番号。raw ベクタは UBX に包んで JSON 経路に送る。
+出力: test/fuzz/corpus/{nmea_,raw_,ubx_}<sha256(content)[:16]>
 
 冪等: 既存の nmea_/raw_/ubx_ 接頭辞ファイルを削除してから書き出すので、再実行でツリーが一致する。
 使い方: python test/scripts/gen_fuzz_corpus.py （リポジトリルートから）
@@ -46,7 +45,7 @@ def main():
             nmea = entry.get("nmea")
             if nmea:
                 content = (nmea + "\r\n").encode("ascii")
-                (OUT / f"nmea_{hashlib.sha256(content).hexdigest()[:16]}").write_bytes(b"\x01" + content)
+                (OUT / f"nmea_{hashlib.sha256(content).hexdigest()[:16]}").write_bytes(content)
                 counts["nmea"] += 1
 
             params = entry.get("params") or {}
@@ -56,12 +55,12 @@ def main():
             raw = bytes.fromhex(hexmsg)
             if len(raw) != 32:
                 continue
-            (OUT / f"raw_{hashlib.sha256(raw).hexdigest()[:16]}").write_bytes(b"\x03" + ubx_packet(raw, 58))
+            (OUT / f"raw_{hashlib.sha256(raw).hexdigest()[:16]}").write_bytes(raw)
             counts["raw"] += 1
 
             svid = params.get("satellite_id", 58)
             packet = ubx_packet(raw, svid)
-            (OUT / f"ubx_{hashlib.sha256(packet).hexdigest()[:16]}").write_bytes(b"\x02" + packet)
+            (OUT / f"ubx_{hashlib.sha256(packet).hexdigest()[:16]}").write_bytes(packet)
             counts["ubx"] += 1
 
     total = sum(counts.values())

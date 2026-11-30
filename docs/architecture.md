@@ -226,7 +226,7 @@ graph TD
 | コンポーネント | メモリ使用量 | 備考 |
 |---------------|-------------|------|
 | DedupFilter | `AZARAC_DEDUP_SLOTS × 8` B | 既定4,096 B（512スロット）／AVRプリセット512 B。1エントリ = identity 4 B + 受信時刻4 B |
-| Message | 91 B（AVR。DCX/CAMF追加で199 B）／240 B（ホスト・全カテゴリ） | payload枠は有効カテゴリ最大の `sizeof` に `alignas(uint64_t)` を付けた `Mt43Data`。スケッチがグローバルに1個持つとそのまま `.bss` になる |
+| Message | 84 B（AVR。DCX/CAMF追加で199 B）／240 B（ホスト・全カテゴリ） | payload枠は有効カテゴリ最大の `sizeof` に `alignas(uint64_t)` を付けた `Mt43Data`。スケッチがグローバルに1個持つとそのまま `.bss` になる |
 | NankaiPageBuffer | メタ24 B（ホスト）／23 B（AVR）+ `MAX_PAGES × 18 + 1` B | 既定63ページで1,160 B（AVR 1,158 B）。AVR既定4ページで96 B。LRUで追い出し |
 | 定義テーブル | 293,152 B（エントリ行105,488 + 文字列・断片プール187,664、285セクション） | 読み取り専用セクション合計は336,304 B。AVRプリセット（SEISMIC/TSUNAMI、JA）は表 + プールで3,011 B |
 
@@ -243,7 +243,7 @@ Arduinoは `core.a` を最後にリンクするため、先頭クラスタに116
 アドレスは32 bitのFlashアドレスで扱う（`AZARAC_PGM_PTR` + `pgm_read_*_far` / `memcpy_PF`）。
 
 **payload枠の大きさ**: `Mt43Data::storage_size_` は有効カテゴリのpayload型 `sizeof` の最大値（コンパイル時 `constexpr`）。
-AVRプリセットでは最大が津波（69 B）なので `sizeof(Mt43Data)` は82 B、`Message` は91 B（DCX/CAMF有効時は `Mt44Data` が最大になり `Message` 199 B）。
+AVRプリセットでは最大が津波（62 B）なので `sizeof(Mt43Data)` は75 B、`Message` は84 B（DCX/CAMF有効時は `Mt44Data` が最大になり `Message` 199 B）。
 12種類のpayload型すべてが `AZARAC_ENABLE_*` で定義ごとガードしてあるため、カテゴリを無効にするとRAM枠も連動して縮む。ホストでの実測では、津波系を無効にすると `storage_size_` は88→56 B、全無効では1 Bになる。全無効でも `storage_` が空配列にならないよう、1 Bに切り上げている。
 `EewData`（予報区は `region_bitmap[10]` 保持で34 B）は `AZARAC_ENABLE_EEW` でガード。
 payload型はどれも `alignas(uint64_t)` だが、AVRの `alignof(uint64_t)` は1なので実サイズは切り上がらない（ホストは8）。

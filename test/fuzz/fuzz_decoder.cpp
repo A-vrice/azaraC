@@ -1031,7 +1031,6 @@ static void test_decode_serialize(FuzzStats& stats, std::mt19937& rng, int itera
     printf("  Completed.\n");
 }
 
-#if AZARAC_ENABLE_NANKAI
 // テスト18: Parser の状態遷移（Nankai ページ集約、Rc、dedup、reset）を含む入力。
 // 既存の fuzz は Decoder を直接呼ぶため、状態付きのバグを検出できない。
 static void test_parser_stateful(FuzzStats& stats, std::mt19937& rng, int iterations) {
@@ -1117,8 +1116,6 @@ static void test_parser_stateful(FuzzStats& stats, std::mt19937& rng, int iterat
     }
     printf("  Completed.\n");
 }
-
-#endif
 
 // テスト19: 任意バイト列をフレーマ / Parser に投入（整形フレームではない真のランダム入力）。
 // 既存のフレーマ fuzz は正常生成文の1文字破損が中心で、任意バイト列・超過長・再同期の
@@ -1313,10 +1310,8 @@ int main(int argc, char* argv[]) {
     mem_tracker.checkpoint();
     test_decode_serialize(stats, rng, iterations / 2);
     mem_tracker.checkpoint();
-#if AZARAC_ENABLE_NANKAI
     test_parser_stateful(stats, rng, iterations / 2);
     mem_tracker.checkpoint();
-#endif
     test_framer_raw_bytes(stats, rng, iterations / 2);
     mem_tracker.checkpoint();
     test_json_utf8_wellformed(stats, rng, iterations / 2);

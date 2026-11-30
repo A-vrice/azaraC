@@ -419,7 +419,7 @@ TEST_CASE("JSON Serialization: MT=44 DCX main ellipse") {
 
 // MT=43 DCR JSON 出力テスト
 
-TEST_CASE("JSON: svid is the raw PRN, no svid_label") {
+TEST_CASE("JSON v2: svid is the raw PRN, no svid_label") {
     // フレーマは svid を PRN（128–191）に正規化する。v2 はそれをそのまま出しラベルを付けない（読み手が PRN から引く）。
     Message m{};
     initMt43As(m, 1);
@@ -1557,7 +1557,7 @@ TEST_CASE("wf_u64 出力") {
     CHECK(sp.str() == "\"a\":1,");
 }
 
-// v3 スキーマ (schema_version: 3)
+// v2 スキーマ (schema_version: 2)
 
 TEST_CASE("writeOptStr: nullopt は null、空文字列は \"\"") {
     StringPrint sp;
@@ -1569,7 +1569,7 @@ TEST_CASE("writeOptStr: nullopt は null、空文字列は \"\"") {
     CHECK(sp2.str() == "\"\"");
 }
 
-TEST_CASE("JSON v3: header and data layout") {
+TEST_CASE("JSON v2: header and data layout") {
 #if (AZARAC_ENABLE_TSUNAMI)
     // MT43: ルートに DCR の報告ヘッダ、本文は data
     {
@@ -1585,7 +1585,7 @@ TEST_CASE("JSON v3: header and data layout") {
         internal::JsonSerializer::serialize(m, sp);
         const auto& s = sp.str();
 
-        CHECK(s.rfind("{\"schema_version\":3,\"svid\":186,\"msg_type\":43,\"crc24\":\"0x00A6C5B8\",", 0) == 0);
+        CHECK(s.rfind("{\"schema_version\":2,\"svid\":186,\"msg_type\":43,\"crc24\":\"0x00A6C5B8\",", 0) == 0);
         CHECK(has(s, "\"data\":{\"warning_code\""));
         // メタ情報は data より前（ルート）にある
         CHECK(s.find("\"version\":1") < s.find("\"data\":{"));
@@ -1618,7 +1618,7 @@ TEST_CASE("JSON v3: header and data layout") {
         internal::JsonSerializer::serialize(m, sp);
         const auto& s = sp.str();
 
-        CHECK(s.rfind("{\"schema_version\":3,\"svid\":193,\"msg_type\":44,\"crc24\":\"0x00074DAD\",\"data\":{\"dcx_type\":\"J_ALERT\",", 0) == 0);
+        CHECK(s.rfind("{\"schema_version\":2,\"svid\":193,\"msg_type\":44,\"crc24\":\"0x00074DAD\",\"data\":{\"dcx_type\":\"J_ALERT\",", 0) == 0);
         // data の中身: dcx_type が先頭、sd_sdmt/sd_sdm が最後
         CHECK(s.find("\"sd_sdmt\"") > s.find("\"data\":{"));
         CHECK(s.find("\"sd_sdm\"") > s.find("\"data\":{"));
@@ -1635,7 +1635,7 @@ TEST_CASE("JSON v3: header and data layout") {
 }
 
 #if (AZARAC_ENABLE_TSUNAMI) || (AZARAC_ENABLE_NW_PAC_TSUNAMI)
-TEST_CASE("JSON: arrival sentinel status") {
+TEST_CASE("JSON v2: arrival sentinel status") {
 #if (AZARAC_ENABLE_TSUNAMI)
     auto tsunamiJson = [](uint16_t raw) {
         Message m{};
@@ -1727,7 +1727,7 @@ TEST_CASE("JSON: arrival sentinel status") {
 #endif // (AZARAC_ENABLE_TSUNAMI) || (AZARAC_ENABLE_NW_PAC_TSUNAMI)
 
 #if (AZARAC_ENABLE_HYPOCENTER)
-TEST_CASE("JSON: unix is null only when unresolved") {
+TEST_CASE("JSON v2: unix is null only when unresolved") {
     Message m{};
     initMt43As(m, 2);
     Mt43Data* mt43 = m.getMt43();
@@ -1754,7 +1754,7 @@ TEST_CASE("JSON: unix is null only when unresolved") {
 #endif // AZARAC_ENABLE_HYPOCENTER
 
 #if (AZARAC_ENABLE_DCX_CAMF)
-TEST_CASE("JSON: unknown label is null, empty label is a string") {
+TEST_CASE("JSON v2: unknown label is null, empty label is a string") {
     auto labelJson = [](uint16_t a11, uint16_t a2, uint8_t a9) {
         Message m{};
         m.svid = 193;
@@ -1792,7 +1792,7 @@ TEST_CASE("JSON: unknown label is null, empty label is a string") {
 #endif // AZARAC_ENABLE_DCX_CAMF
 
 #if (AZARAC_ENABLE_DCX_CAMF)
-TEST_CASE("JSON: J-Alert objects") {
+TEST_CASE("JSON v2: J-Alert objects") {
     auto jalertJson = [](bool prefectureMode) {
         Message m{};
         m.svid = 193;

@@ -26,7 +26,6 @@ import argparse
 import fnmatch
 import hashlib
 import json
-import os
 import random
 import re
 import signal
@@ -305,35 +304,20 @@ def apply_site(lines, site):
     return "".join(mutated)
 
 
-PROCESS_OPTIONS = {
-    "stdout": subprocess.PIPE,
-    "stderr": subprocess.STDOUT,
-    "start_new_session": os.name != "nt",
-}
-
-
-def wait_for_process(proc, timeout):
+def run(cmd, timeout, cwd):
     started = time.time()
-    with proc:
-        try:
-            out, _ = proc.communicate(timeout=timeout)
-            rc = proc.returncode
-        except BaseException as exc:
-            if os.name == "nt":
-                subprocess.run(["taskkill", "/F", "/T", "/PID", str(proc.pid)],
-                               stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, check=False)
-                if proc.poll() is None:
-                    proc.kill()
-            else:
-                try:
-                    os.killpg(proc.pid, signal.SIGKILL)
-                except ProcessLookupError:
-                    pass
-            out, _ = proc.communicate()
-            if not isinstance(exc, subprocess.TimeoutExpired):
-                raise
-            rc = None
-        return rc, out.decode("utf-8", "replace"), time.time() - started
+    try:
+        proc = subprocess.run(
+            cmd,
+            cwd=str(cwd),
+            stdout=subprocess.PIPE,
+            stderr=subprocess.STDOUT,
+            timeout=timeout,
+        )
+        return proc.returncode, proc.stdout.decode("utf-8", "replace"), time.time() - started
+    except subprocess.TimeoutExpired as exc:
+        out = (exc.output or b"").decode("utf-8", "replace")
+        return None, out, time.time() - started
 
 
 def find_test_binary() -> Path:
@@ -361,18 +345,18 @@ def invalidate_object(rel: str) -> None:
 
 
 def build(timeout, static_link):
-    # MinGW の動的リンクは 0xC0000139 (ENTRYPOINT_NOT_FOUND) で起動しないことがある。
-    # test/Makefile の STATIC=1 がその既定の回避策。
-    link_args = ["STATIC=1"] if static_link else []
-    proc = subprocess.Popen(["make", "-C", "test", "AZARAC_LOCK_HELD=1", *link_args, "all"],
-                            cwd=ROOT, **PROCESS_OPTIONS)
-    return wait_for_process(proc, timeout)
+    cmd = ["make", "-C", "test", "AZARAC_LOCK_HELD=1"]
+    if static_link:
+        # MinGW の動的リンクは 0xC0000139 (ENTRYPOINT_NOT_FOUND) で起動しないことがある。
+        # test/Makefile の STATIC=1 がその既定の回避策。
+        cmd.append("STATIC=1")
+    cmd.append("all")
+    return run(cmd, timeout, ROOT)
 
 
 def run_tests(timeout):
     binary = find_test_binary()
-    proc = subprocess.Popen(["./run_tests"], executable=binary, cwd=TEST_DIR, **PROCESS_OPTIONS)
-    return wait_for_process(proc, timeout)
+    return run([str(binary)], timeout, TEST_DIR)
 
 
 def suite_ran(output: str) -> bool:
@@ -440,19 +424,6 @@ def main() -> int:
             pass
     static_link = args.link == "static" or (args.link == "auto" and sys.platform.startswith("win"))
 
-    lock = TEST_DIR / ".make-lock"
-    try:
-        lock.mkdir()
-    except FileExistsError:
-        print(f"{lock} exists: a build is running or a stale lock remains.", file=sys.stderr)
-        return 2
-    try:
-        return run_mutations(args, static_link)
-    finally:
-        lock.rmdir()
-
-
-def run_mutations(args, static_link):
     # 前回の強制終了で残った変異を先に戻す（変異を読む前に必ず行う）。
     for rel in LIB_SRCS:
         path = ROOT / rel
@@ -544,6 +515,7 @@ def run_mutations(args, static_link):
                 break
 
     results = []
+    interrupted = {"flag": False}
     current = {"path": None, "original": None}
 
     def restore():
@@ -554,6 +526,9 @@ def run_mutations(args, static_link):
             current["original"] = None
 
     def on_sigint(signum, frame):
+        interrupted["flag"] = True
+        restore()
+        print("\ninterrupted: source restored.", file=sys.stderr)
         sys.exit(130)
 
     signal.signal(signal.SIGINT, on_sigint)

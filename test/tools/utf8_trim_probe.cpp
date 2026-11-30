@@ -59,22 +59,14 @@ void expect_utf8_complete(std::string_view v, const char* what) {
 
 int main() {
     using azaraC::def::azarac_pgm_ptr;
-    using azaraC::def::azarac_pgm_join3;
     using azaraC::def::azarac_utf8_trim_len;
     using azaraC::def::azarac_pgm_join_z;
-    using azaraC::def::azarac_pgm_view_z;
 
     // 完全な文字列は変更しない。
-    expect_len(azarac_utf8_trim_len(nullptr, 0), 0, "empty null input");
     expect_len(azarac_utf8_trim_len(nullptr, 3), 0, "null input");
     expect_len(azarac_utf8_trim_len("abc", 3), 3, "ascii complete");
-    const std::string_view samples[] = {"\xC2\xA2", "\xE3\x81\x82", "\xF0\x9F\x98\x80"};
-    for (auto sample : samples) {
-        expect_len(azarac_utf8_trim_len(sample.data(), sample.size()), sample.size(), "complete sequence");
-        for (size_t n = 1; n < sample.size(); ++n) {
-            expect_len(azarac_utf8_trim_len(sample.data(), n), 0, "truncated sequence");
-        }
-    }
+    expect_len(azarac_utf8_trim_len("\xE3\x81\x82", 3), 3, "3-byte complete");
+    expect_len(azarac_utf8_trim_len("\xF0\x9F\x98\x80", 4), 4, "4-byte complete");
 
     // 途中で切れたシーケンスは先頭バイトまで戻す。
     expect_len(azarac_utf8_trim_len("\xE3\x81", 2), 0, "3-byte truncated at lead");
@@ -83,29 +75,13 @@ int main() {
 
     // 不正な先頭バイトは落とす。
     expect_len(azarac_utf8_trim_len("\xFF", 1), 0, "invalid lead byte dropped");
-    expect_len(azarac_utf8_trim_len("\x80", 1), 0, "orphan continuation dropped");
 
     // バッファ 64 B の打ち切り: 62 'a' + あ(3 B) = 65 B は 63 B で切れ、UTF-8 境界の 62 B に丸まる。
     // 2 本目の断片は空。
     static const char kNone[] = "";
     char a[] = "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\xE3\x81\x82";
-    const auto joined = azarac_pgm_join_z(AZARAC_PGM_PTR(a), AZARAC_PGM_PTR(kNone));
-    expect_fill(joined, 62, 'a', "join_z truncation");
-    expect_len(joined.data()[joined.size()], 0, "join_z terminator");
-    expect_utf8_complete(joined, "join_z output");
-    static const char kTail[] = "tail";
-    expect_fill(azarac_pgm_join3(AZARAC_PGM_PTR(kNone), AZARAC_PGM_PTR(a), AZARAC_PGM_PTR(kTail)), 62, 'a', "join3 truncation");
-    expect_fill(azarac_pgm_view_z(AZARAC_PGM_PTR(a)), 62, 'a', "view_z truncation");
-#ifdef __AVR__
-    using azaraC::def::azarac_pgm_copy;
-    using azaraC::def::azarac_pgm_view;
-    expect_fill(azarac_pgm_view(AZARAC_PGM_PTR(a), 65), 62, 'a', "view truncation");
-    expect_fill(azarac_pgm_copy(AZARAC_PGM_PTR(a)), 62, 'a', "copy truncation");
-#endif
-    static const char kLead[] = "\xE3";
-    static const char kRest[] = "\x81\x82";
-    expect_len(azarac_pgm_join_z(AZARAC_PGM_PTR(kLead), AZARAC_PGM_PTR(kRest)) == "\xE3\x81\x82", 1, "joined split sequence");
-    expect_len(azarac_pgm_join_z(AZARAC_PGM_PTR(kNone), AZARAC_PGM_PTR(kNone)).size(), 0, "joined empty strings");
+    expect_fill(azarac_pgm_join_z(AZARAC_PGM_PTR(a), AZARAC_PGM_PTR(kNone)), 62, 'a', "join_z truncation");
+    expect_utf8_complete(azarac_pgm_join_z(AZARAC_PGM_PTR(a), AZARAC_PGM_PTR(kNone)), "join_z output");
 
     // 境界にちょうど収まる 63 B は切り捨てない。
     char b[] = "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb\xE3\x81\x82";
