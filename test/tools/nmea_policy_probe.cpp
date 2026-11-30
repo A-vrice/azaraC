@@ -57,7 +57,7 @@ int main() {
 #endif
         char name[32];
         std::snprintf(name, sizeof name, "svid %u", static_cast<unsigned>(svid));
-        const bool accepted = accepts(sentence(svid, 0x00), frame);
+        const bool accepted = accepts(sentence(svid, 0xC0), frame);
         expect(accepted, want, name);
         if (accepted) expect(frame.svid == (svid | 0x80), true, "accepted SVID");
     }
