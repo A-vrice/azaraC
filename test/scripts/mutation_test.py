@@ -47,17 +47,33 @@ def exit_interrupted(signum, _frame):
     sys.exit(128 + signum)
 
 
-def install_signal_handlers():
-    # ビルド開始前に登録する。sys.exit が wait_for_process / finally を通り、
-    # 子プロセス群の停止と .make-lock の除去まで確実に進むようにするため。
-    signal.signal(signal.SIGINT, exit_interrupted)
+def interrupt_signals():
+    sigs = [signal.SIGINT]
     for name in ("SIGTERM", "SIGBREAK", "SIGHUP"):
         sig = getattr(signal, name, None)
-        if sig is not None:
-            try:
-                signal.signal(sig, exit_interrupted)
-            except (OSError, ValueError):
-                pass
+        if sig is not None and sig not in sigs:
+            sigs.append(sig)
+    return sigs
+
+
+def install_signal_handlers():
+    # ビルド開始前に登録し、子プロセス実行中の中断が wait_for_process の停止処理を通るようにする。
+    for sig in interrupt_signals():
+        try:
+            signal.signal(sig, exit_interrupted)
+        except (OSError, ValueError):
+            pass
+
+
+def block_interrupt_signals():
+    if not hasattr(signal, "pthread_sigmask"):
+        return None
+    return signal.pthread_sigmask(signal.SIG_BLOCK, interrupt_signals())
+
+
+def restore_interrupt_signals(mask):
+    if mask is not None:
+        signal.pthread_sigmask(signal.SIG_SETMASK, mask)
 
 
 # test/Makefile の LIB_SRCS と同じ並び（ヘッダは対象外: 変更すると依存 .o が
@@ -460,12 +476,19 @@ def main() -> int:
 
     install_signal_handlers()
     lock = TEST_DIR / ".make-lock"
+    # POSIX ではロック作成から削除用 finally を持つ try へ入るまで中断シグナルの配達を遅らせる。
+    blocked_mask = block_interrupt_signals()
     try:
         lock.mkdir()
     except FileExistsError:
+        restore_interrupt_signals(blocked_mask)
         print(f"{lock} exists: a build is running or a stale lock remains.", file=sys.stderr)
         return 2
+    except BaseException:
+        restore_interrupt_signals(blocked_mask)
+        raise
     try:
+        restore_interrupt_signals(blocked_mask)
         return run_mutations(args, static_link)
     finally:
         lock.rmdir()
