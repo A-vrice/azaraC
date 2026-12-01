@@ -752,12 +752,17 @@ TEST_CASE("DedupFilter: 追い出すのは最終受信が最も古いエント�
     // way i の最終受信時刻を散らす（way 順とは一致させない）。
     const uint32_t base = DEDUP_TEST_BASE;
     const uint32_t BIG_WINDOW = 1000000u;
+    uint8_t oldest_way = 0;
+    uint32_t oldest_seen = 0;
     for (uint8_t i = 0; i < azaraC::internal::DEDUP_WAYS; ++i) {
         const uint32_t rank = static_cast<uint32_t>((i + 3) % azaraC::internal::DEDUP_WAYS);
-        CHECK_FALSE(filter.isDuplicate(keys[i], base + rank * 100u, BIG_WINDOW));
+        const uint32_t seen = base + rank * 100u;
+        CHECK_FALSE(filter.isDuplicate(keys[i], seen, BIG_WINDOW));
+        if (i == 0 || seen < oldest_seen) {
+            oldest_seen = seen;
+            oldest_way = i;
+        }
     }
-    const uint8_t oldest_way =
-        static_cast<uint8_t>((azaraC::internal::DEDUP_WAYS - 3) % azaraC::internal::DEDUP_WAYS);
 
     // 最古の way を再アクセスして最新化すると、次に古い way が追い出し対象になる
     const uint8_t next_oldest_way =
@@ -766,6 +771,12 @@ TEST_CASE("DedupFilter: 追い出すのは最終受信が最も古いエント�
 
     // 満杯のセットへ新しい鍵を入れる: 追い出されるのは最新（再アクセス済み）でも way0 でもなく next_oldest_way。
     (void)filter.isDuplicate(keys[azaraC::internal::DEDUP_WAYS], base + 10000u, BIG_WINDOW);
+
+    if (azaraC::internal::DEDUP_WAYS == 1) {
+        CHECK(filter.isDuplicate(keys[azaraC::internal::DEDUP_WAYS], base + 10001u, BIG_WINDOW));
+        CHECK_FALSE(filter.isDuplicate(keys[oldest_way], base + 10002u, BIG_WINDOW));
+        return;
+    }
 
     CHECK(filter.isDuplicate(keys[oldest_way], base + 10001u, BIG_WINDOW));
     // way 0 と末尾 way が走査対象に含まれることも確認（w=0 -> 1 変異の検出）
