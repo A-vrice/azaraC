@@ -178,8 +178,8 @@ run-small-pages:
 	$(MAKE) -B CXXFLAGS_EXTRA="-DAZARAC_NANKAI_MAX_PAGES=8" run; status=$$?; $(MAKE) clean; exit $$status
 
 # 省メモリ構成（AZARAC_NANKAI_BUFFERS=1）で実警報が訓練より優先されることを検証する。
-# 対象の回帰テストはこのマクロが 1 のときだけコンパイルされる。CXXFLAGS_EXTRA は
-# 依存関係に載らないため -B と事後の clean が必須。
+# 対象の回帰テストはこのマクロが 1 のときだけコンパイルされる。
+# CXXFLAGS_EXTRA は依存関係に載らないため -B と事後の clean が必須。
 run-nankai-single-buffer:
 	$(MAKE) -B CXXFLAGS_EXTRA="-DAZARAC_NANKAI_BUFFERS=1" run; status=$$?; $(MAKE) clean; exit $$status
 
