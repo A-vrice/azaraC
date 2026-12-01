@@ -233,15 +233,7 @@ jobs:
           additional_urls: ${{ matrix.additional_urls }}
 
       - name: Install core
-        run: |
-          # 大きめの tool archive を GitHub Releases から取得する際、
-          # 一時的な 618 (jwt:expired) などで失敗することがある。update-index と同じく再試行する。
-          for i in 1 2 3; do
-            arduino-cli core install "${{ matrix.core }}" && break
-            echo "::warning::core install failed (attempt $i/3), retrying..."
-            sleep 10
-            [[ $i -eq 3 ]] && exit 1
-          done
+        run: arduino-cli core install "${{ matrix.core }}"
 
       - name: Compile examples
         run: |
@@ -363,15 +355,7 @@ jobs:
           additional_urls: ${{ matrix.additional_urls }}
 
       - name: Install core
-        run: |
-          # 大きめの tool archive を GitHub Releases から取得する際、
-          # 一時的な 618 (jwt:expired) などで失敗することがある。update-index と同じく再試行する。
-          for i in 1 2 3; do
-            arduino-cli core install "${{ matrix.core }}" && break
-            echo "::warning::core install failed (attempt $i/3), retrying..."
-            sleep 10
-            [[ $i -eq 3 ]] && exit 1
-          done
+        run: arduino-cli core install "${{ matrix.core }}"
 
       - name: Patch core headers for chrono macro conflicts
         if: >-
