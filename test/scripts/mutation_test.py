@@ -42,6 +42,24 @@ TEST_DIR = ROOT / "test"
 class HarnessError(RuntimeError):
     """変異ではなくハーネス（ビルド／実行環境）側の異常。"""
 
+
+def exit_interrupted(signum, _frame):
+    sys.exit(128 + signum)
+
+
+def install_signal_handlers():
+    # ビルド開始前に登録する。sys.exit が wait_for_process / finally を通り、
+    # 子プロセス群の停止と .make-lock の除去まで確実に進むようにするため。
+    signal.signal(signal.SIGINT, exit_interrupted)
+    for name in ("SIGTERM", "SIGBREAK", "SIGHUP"):
+        sig = getattr(signal, name, None)
+        if sig is not None:
+            try:
+                signal.signal(sig, exit_interrupted)
+            except (OSError, ValueError):
+                pass
+
+
 # test/Makefile の LIB_SRCS と同じ並び（ヘッダは対象外: 変更すると依存 .o が
 # 大量に再ビルドされ 1 変異あたりのコストが跳ね上がるため）。
 LIB_SRCS = [
@@ -440,6 +458,7 @@ def main() -> int:
             pass
     static_link = args.link == "static" or (args.link == "auto" and sys.platform.startswith("win"))
 
+    install_signal_handlers()
     lock = TEST_DIR / ".make-lock"
     try:
         lock.mkdir()
@@ -553,17 +572,6 @@ def run_mutations(args, static_link):
             current["path"] = None
             current["original"] = None
 
-    def on_sigint(signum, frame):
-        sys.exit(130)
-
-    signal.signal(signal.SIGINT, on_sigint)
-    for name in ("SIGTERM", "SIGBREAK", "SIGHUP"):
-        sig = getattr(signal, name, None)
-        if sig is not None:
-            try:
-                signal.signal(sig, on_sigint)
-            except (OSError, ValueError):
-                pass
     try:
         for i, (rel, site) in enumerate(order, 1):
             path = ROOT / rel
