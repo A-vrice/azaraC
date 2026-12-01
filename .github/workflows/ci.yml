@@ -61,6 +61,9 @@ jobs:
       - name: Build & run (reduced page budget, AZARAC_NANKAI_MAX_PAGES=8)
         run: make -C test run-small-pages
 
+      - name: Build & run (single Nankai buffer, AZARAC_NANKAI_BUFFERS=1)
+        run: make -C test run-nankai-single-buffer
+
       - name: Build & run (dedup disabled, AZARAC_ENABLE_DEDUP=0)
         run: make -C test run-dedup-off
 
