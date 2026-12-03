@@ -17,6 +17,11 @@ reviews:
     - "!test/cppcheck_report.xml"
     - "!test/coverage_report.json"
     - "!test/fuzz/corpus/**"
+    - "!test/bench/**"
+    - "!test/tools/**"
+    - "!scripts/analysis/**"
+    - "!examples/**"
+    - "!logo.svg"
   auto_review:
     enabled: true
     drafts: false
