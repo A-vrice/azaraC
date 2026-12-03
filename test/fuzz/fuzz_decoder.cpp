@@ -1032,12 +1032,55 @@ static void test_decode_serialize(FuzzStats& stats, std::mt19937& rng, int itera
 }
 
 #if AZARAC_ENABLE_NANKAI
+static bool feed_fixed_nankai_page(Parser& parser, Message& msg, uint8_t page,
+                                   uint8_t text_seed, uint32_t now_ms) {
+    uint8_t bits[32] = {};
+    setBits(bits, 0, 8, 0x53);
+    setBits(bits, 8, 6, 43);
+    setBits(bits, 14, 3, 2);       // 実警報
+    setBits(bits, 17, 4, 4);       // Nankai
+    setBits(bits, 21, 4, 6);       // month
+    setBits(bits, 25, 5, 15);      // day
+    setBits(bits, 30, 5, 12);      // hour
+    setBits(bits, 35, 6, 30);      // minute
+    setBits(bits, 41, 2, 0);       // 発表
+    setBits(bits, 53, 4, 1);       // info code
+    for (int t = 0; t < 18; ++t) {
+        setBits(bits, static_cast<uint16_t>(57 + t * 8), 8,
+                static_cast<uint32_t>(text_seed));
+    }
+    setBits(bits, 201, 6, page);
+    setBits(bits, 207, 6, 3);
+    setBits(bits, 214, 6, 1);
+    setBits(bits, 226, 24, crc24qRef(bits, 226));
+    const std::string nmea = makeNmeaQzqsm(58, bits);
+    bool emitted = false;
+    for (char c : nmea) {
+        if (parser.feed(static_cast<uint8_t>(c), msg, now_ms)) emitted = true;
+    }
+    return emitted;
+}
+
 // テスト18: Parser の状態遷移（Nankai ページ集約、Rc、dedup、reset）を含む入力。
 // 既存の fuzz は Decoder を直接呼ぶため、状態付きのバグを検出できない。
 static void test_parser_stateful(FuzzStats& stats, std::mt19937& rng, int iterations) {
     printf("Test 18: Stateful Parser (%d iterations)...\n", iterations);
     Parser parser;
     Message msg;
+
+    // 乱数系列に依存しない固定キーの複数ページ系列（順序入れ替え・重複付き）。
+    // 最終ページで完成通知が出なければ、集約状態機械か入力生成が壊れている。
+    bool fixed_emitted = false;
+    if (feed_fixed_nankai_page(parser, msg, 2, 'B', 1000)) fixed_emitted = true;
+    if (feed_fixed_nankai_page(parser, msg, 1, 'A', 1001)) fixed_emitted = true;
+    if (feed_fixed_nankai_page(parser, msg, 2, 'B', 1002)) fixed_emitted = true;
+    if (feed_fixed_nankai_page(parser, msg, 3, 'C', 1003)) fixed_emitted = true;
+    if (!fixed_emitted || !msg.valid || !msg.getMt43() || !msg.getMt43()->getNankai() ||
+        !msg.getMt43()->getNankai()->is_aggregated) {
+        stats.log_warning("test_parser_stateful_fixed_sequence", 0);
+    }
+    parser.reset();
+
     std::uniform_int_distribution<int> byte_dist(0, 255);
     std::uniform_int_distribution<int> rc_dist(0, 7);
     std::uniform_int_distribution<int> page_dist(0, 64);

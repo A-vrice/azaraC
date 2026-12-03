@@ -3,6 +3,7 @@
 import json
 import os
 import sys
+from datetime import datetime, timezone
 
 from _common import json_serial  # type: ignore[import-not-found]
 from hash_nankai_vectors import write_digest  # type: ignore[import-not-found]
@@ -11,7 +12,7 @@ from hash_nankai_vectors import write_digest  # type: ignore[import-not-found]
 def decode_nmea(nmea_str):
     import azarashi  # type: ignore[import-not-found]  # 遅延 import: --nankai-header-only は azarashi 無しでも動く
     try:
-        r = azarashi.decode(nmea_str.strip())
+        r = azarashi.decode(nmea_str.strip(), timestamp=datetime(2026, 1, 1, tzinfo=timezone.utc))
         return {"nmea": nmea_str.strip(), "type": type(r).__name__, "params": r.get_params()}
     except Exception as e:  # noqa: BLE001 — azarashi が多様な例外を投げる
         return {"nmea": nmea_str.strip(), "error": str(e)}
@@ -61,6 +62,16 @@ NANKAI_NMEAS = [
 ]
 
 
+def validate_nankai_results(results):
+    """ハードコードしたシナリオと参照 JSON の内容がずれていないか検査する。"""
+    if [r.get("nmea") for r in results] != NANKAI_NMEAS:
+        raise SystemExit("nankai_vectors.json does not match NANKAI_NMEAS")
+    for r in results:
+        p = r.get("params") or {}
+        if p.get("nmea") != r.get("nmea") or p.get("sentence") != r.get("nmea"):
+            raise SystemExit(f"Nankai vector sentence mismatch: {r.get('nmea')}")
+
+
 def _nankai_pages(results):
     """結果からページ表と総ページ数を取り出す（JSON / azarashi どちらの経路でも同じ検査）。"""
     pages = {}
@@ -102,6 +113,7 @@ def gen_nankai(data_dir):
     The C++ page data therefore cannot drift from azarashi.
     """
     results = [decode_nmea(n) for n in NANKAI_NMEAS]
+    validate_nankai_results(results)
     pages, total = _nankai_pages(results)
 
     with open(os.path.join(data_dir, 'nankai_vectors.json'), 'w', encoding='utf-8',
@@ -123,6 +135,7 @@ def gen_nankai_header_from_json(data_dir):
     path = os.path.join(data_dir, 'nankai_vectors.json')
     with open(path, encoding='utf-8') as f:
         results = json.load(f)
+    validate_nankai_results(results)
     pages, total = _nankai_pages(results)
     _write_nankai_header(data_dir, pages, total)
 

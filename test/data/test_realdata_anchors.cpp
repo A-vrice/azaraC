@@ -119,7 +119,7 @@ TEST_CASE("Realdata anchor: DCX L-Alert (azarashi)") {
     CHECK(mt44->camf.a2 == 111);
     CHECK(mt44->camf.a3 == 1);
     CHECK(mt44->camf.a5 == 1);
-    CHECK(mt44->camf.a7 <= 10080);   // A7 は仕様上 1..10080（週頭からの分）
+    CHECK(mt44->camf.a7 == 1679);   // 実データ fixture の固定値（週頭からの分）
     CHECK(mt44->ex.ex_lalert_local.vn == 1);
 }
 
@@ -139,7 +139,7 @@ TEST_CASE("Realdata anchor: DCX J-Alert (azarashi)") {
     CHECK(mt44->camf.a4 == 95);
     CHECK(mt44->camf.a5 == 3);
     CHECK(mt44->camf.a9 == 1);
-    CHECK(mt44->camf.a7 <= 10080);   // A7 は仕様上 1..10080（週頭からの分）
+    CHECK(mt44->camf.a7 == 2281);   // 実データ fixture の固定値（週頭からの分）
     CHECK(mt44->ex.ex_jalert.ex8 == 0);
     CHECK(mt44->ex.ex_jalert.ex9 == 18446744073709420544ULL);
     CHECK(mt44->ex.ex_jalert.vn == 1);

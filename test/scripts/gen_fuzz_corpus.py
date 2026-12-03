@@ -18,6 +18,8 @@ ROOT = Path(__file__).resolve().parents[2]
 DATA = ROOT / "test" / "data"
 OUT = ROOT / "test" / "fuzz" / "corpus"
 VECTORS = ["dcr_vectors.json", "dcx_vectors.json", "nankai_vectors.json"]
+# NMEA の仕様 ID（53-63）から u-blox L1S svId への対応。実機マッピングが無い ID は従来どおり生値を使う。
+NMEA_TO_UBX_SVID = {55: 1, 56: 2, 57: 3, 58: 4, 61: 7}
 
 
 def ubx_packet(raw: bytes, svid: int) -> bytes:
@@ -65,11 +67,12 @@ def main():
                 if len(raw) != 32:
                     continue
                 seed_name = f"raw_{hashlib.sha256(raw).hexdigest()[:16]}"
-                (tmp_path / seed_name).write_bytes(b"\x03" + ubx_packet(raw, 58))
+                nmea_svid = params.get("satellite_id", 58)
+                svid = NMEA_TO_UBX_SVID.get(nmea_svid, nmea_svid)
+                (tmp_path / seed_name).write_bytes(b"\x03" + ubx_packet(raw, svid))
                 new_names.add(seed_name)
                 counts["raw"] += 1
 
-                svid = params.get("satellite_id", 58)
                 packet = ubx_packet(raw, svid)
                 seed_name = f"ubx_{hashlib.sha256(packet).hexdigest()[:16]}"
                 (tmp_path / seed_name).write_bytes(b"\x02" + packet)

@@ -109,6 +109,9 @@ TEST_CASE("Parser: bulk failure after success invalidates output without losing 
     CHECK_FALSE(msg.valid);
 }
 
+static std::string makeSeismicNmea(uint8_t intensity);
+static std::string makeOtherMtNmea();
+
 TEST_CASE("Parser: bulk feed is equivalent to byte-by-byte feed") {
     uint8_t bits[32] = {};
     setBits(bits, 0, 8, 0x53);
@@ -132,12 +135,61 @@ TEST_CASE("Parser: bulk feed is equivalent to byte-by-byte feed") {
     const bool bulk_out = bulk_parser.feed(
         reinterpret_cast<const uint8_t*>(nmea.data()), nmea.size(), bulk_msg, 0);
 
-    CHECK(bulk_out);
+    CHECK(bulk_out == byte_out);
     CHECK(bulk_msg.valid == byte_msg.valid);
     CHECK(bulk_msg.msg_type == byte_msg.msg_type);
     CHECK(bulk_msg.svid == byte_msg.svid);
     CHECK(bulk_msg.crc24 == byte_msg.crc24);
     CHECK(bulk_msg.payload_type == byte_msg.payload_type);
+    CHECK(bulk_msg.unsupported_reason == byte_msg.unsupported_reason);
+    const Mt43Data* bulk_mt43 = bulk_msg.getMt43();
+    const Mt43Data* byte_mt43 = byte_msg.getMt43();
+    REQUIRE((bulk_mt43 != nullptr) == (byte_mt43 != nullptr));
+    if (bulk_mt43 && byte_mt43 && bulk_mt43->getSeismic() && byte_mt43->getSeismic()) {
+        CHECK(bulk_mt43->getSeismic()->entries[0].intensity_code ==
+              byte_mt43->getSeismic()->entries[0].intensity_code);
+    }
+}
+
+TEST_CASE("Parser: bulk feed is equivalent to byte-by-byte feed for concatenated and invalid input") {
+    SUBCASE("concatenated valid frames") {
+        const std::string input = makeSeismicNmea(3) + makeSeismicNmea(5);
+        Parser byte_parser;
+        Message byte_msg;
+        bool byte_out = false;
+        for (char c : input) {
+            byte_out = byte_parser.feed(static_cast<uint8_t>(c), byte_msg, 0) || byte_out;
+        }
+        Parser bulk_parser;
+        Message bulk_msg;
+        const bool bulk_out = bulk_parser.feed(
+            reinterpret_cast<const uint8_t*>(input.data()), input.size(), bulk_msg, 0);
+
+        CHECK(bulk_out == byte_out);
+        REQUIRE(bulk_msg.valid == byte_msg.valid);
+        REQUIRE(bulk_msg.getMt43() != nullptr);
+        REQUIRE(byte_msg.getMt43() != nullptr);
+        CHECK(bulk_msg.getMt43()->getSeismic()->entries[0].intensity_code ==
+              byte_msg.getMt43()->getSeismic()->entries[0].intensity_code);
+    }
+
+    SUBCASE("invalid frame") {
+        const std::string input = makeOtherMtNmea();
+        Parser byte_parser;
+        Message byte_msg;
+        bool byte_out = false;
+        for (char c : input) {
+            byte_out = byte_parser.feed(static_cast<uint8_t>(c), byte_msg, 0) || byte_out;
+        }
+        Parser bulk_parser;
+        Message bulk_msg;
+        const bool bulk_out = bulk_parser.feed(
+            reinterpret_cast<const uint8_t*>(input.data()), input.size(), bulk_msg, 0);
+
+        CHECK(bulk_out == byte_out);
+        CHECK(bulk_msg.valid == byte_msg.valid);
+        CHECK(bulk_msg.unsupported_reason == byte_msg.unsupported_reason);
+    }
 }
 
 TEST_CASE("Parser: bulk feed reports no message for incomplete input") {
@@ -237,7 +289,7 @@ TEST_CASE("Parser: feedUntilMessage returns every message in a buffer") {
     REQUIRE(intensities.size() == 2);
     CHECK(intensities[0] == 3);
     CHECK(intensities[1] == 5);
-    CHECK(first_used <= a.size());
+    CHECK(first_used == a.size() - 4);
 }
 
 TEST_CASE("Parser: feedUntilMessage consumes everything when nothing completes") {
