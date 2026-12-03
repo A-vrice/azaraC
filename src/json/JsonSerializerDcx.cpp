@@ -117,8 +117,7 @@ void serializeDcx(const Message& m, Print& out) {
         wf_deg(out, AZARAC_KEY("lon_deg"), 1000000, dec.main_ellipse.lon_microdeg, false);
         wf_deg(out, AZARAC_KEY("semi_major_km"), 1000, dec.main_ellipse.semi_major_m);
         wf_deg(out, AZARAC_KEY("semi_minor_km"), 1000, dec.main_ellipse.semi_minor_m);
-        // azimuth_decideg は 1e-5 deg 単位。µdeg（×10）扱いにして他と同じ 6 桁で出す（下位は常に 0）。
-        wf_deg(out, AZARAC_KEY("azimuth_deg"), 1000000, dec.main_ellipse.azimuth_decideg * 10, /*last=*/!d->camf.b1_present);
+        wf_deg(out, AZARAC_KEY("azimuth_deg"), 1000000, dec.main_ellipse.azimuth_microdeg, /*last=*/!d->camf.b1_present);
 
         // B1 による精細化 (EWSS CAMF v1.2 §3.7.1)
         if (d->camf.b1_present) {
@@ -251,7 +250,7 @@ void serializeDcx(const Message& m, Print& out) {
             wf_deg(out, AZARAC_KEY("lon_deg"), 1000000, dec.additional_area.ellipse.lon_microdeg, false);
             wf_deg(out, AZARAC_KEY("semi_major_km"), 1000, dec.additional_area.ellipse.semi_major_m);
             wf_deg(out, AZARAC_KEY("semi_minor_km"), 1000, dec.additional_area.ellipse.semi_minor_m);
-            wf_deg(out, AZARAC_KEY("azimuth_deg"), 1000000, dec.additional_area.ellipse.azimuth_decideg * 10, /*last=*/true);
+            wf_deg(out, AZARAC_KEY("azimuth_deg"), 1000000, dec.additional_area.ellipse.azimuth_microdeg, /*last=*/true);
             out.print('}');
             out.print('}');
             writeChar(out, ',');

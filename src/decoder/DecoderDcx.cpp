@@ -172,7 +172,7 @@ bool Decoder::decodeDcx(const uint8_t* bits, Message& out, uint32_t report_unix)
         dec.main_ellipse.lon_microdeg = decodeLongitude17(d->camf.a13);
         dec.main_ellipse.semi_major_m = decodeRadiusCode(d->camf.a14);
         dec.main_ellipse.semi_minor_m = decodeRadiusCode(d->camf.a15);
-        dec.main_ellipse.azimuth_decideg = decodeAzimuth6(d->camf.a16);
+        dec.main_ellipse.azimuth_microdeg = decodeAzimuth6(d->camf.a16);
 
         // B1 (A17=00) - Improved Resolution of Main Ellipse (EWSS CAMF v1.2 §3.7.1) A18 (15bit) = C1(3bit)[12:14] + C2(3bit)[9:11] + C3(3bit)[6:8] + C4(3bit)[3:5] + Reserved(3bit)[0:2]
         if (d->camf.a17 == 0) {
@@ -235,7 +235,7 @@ bool Decoder::decodeDcx(const uint8_t* bits, Message& out, uint32_t report_unix)
                 dec.additional_area.ellipse.lon_microdeg = decodeLongitude17_45_225(d->ex.ex_lalert_local.ex4);
                 dec.additional_area.ellipse.semi_major_m = decodeRadiusCode(d->ex.ex_lalert_local.ex5);
                 dec.additional_area.ellipse.semi_minor_m = decodeRadiusCode(d->ex.ex_lalert_local.ex6);
-                dec.additional_area.ellipse.azimuth_decideg = decodeAzimuth7(d->ex.ex_lalert_local.ex7);
+                dec.additional_area.ellipse.azimuth_microdeg = decodeAzimuth7(d->ex.ex_lalert_local.ex7);
             }
         }
     } else if (d->ex_kind == ExtendedKind::JAlert) {

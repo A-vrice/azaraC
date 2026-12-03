@@ -514,6 +514,26 @@ TEST_CASE("NankaiPageBufferManager eviction respects report_classification (F-1)
         CHECK(manager.getBuffer(realAlert2) != nullptr);
         CHECK(manager.getBuffer(realAlert3) != nullptr);
     }
+
+    SUBCASE("Completed real alert is evicted before an in-progress one") {
+        const NankaiPageKey inProgress = {5, 9, 14, 19, 12, 0, 2};
+        const NankaiPageKey incoming = {6, 9, 14, 19, 13, 0, 2};
+        manager.addPageEx(realAlert, 1, 2, text, 0, nullptr);
+        manager.addPageEx(realAlert, 2, 2, text, 1, nullptr);
+        manager.addPageEx(inProgress, 1, 2, text, 1000, nullptr);
+
+        // 2 より多い構成でも満杯にする。追い出しは完成済みから選ばれるので、これらが犠牲になってよい。
+        for (uint8_t i = 0; i + 2 < AZARAC_NANKAI_BUFFERS; ++i) {
+            const NankaiPageKey filler = {static_cast<uint8_t>(7 + i), 9, 14, 20, 0, 0, 2};
+            manager.addPageEx(filler, 1, 1, text, 2000 + i, nullptr);
+        }
+
+        manager.addPageEx(realAlert, 1, 2, text, 3000, nullptr);  // 完成済みの再送で時刻だけ新しくなる
+        manager.addPageEx(incoming, 1, 1, text, 4000, nullptr);
+
+        CHECK(manager.getBuffer(inProgress) != nullptr);
+        CHECK(manager.getBuffer(incoming) != nullptr);
+    }
 }
 #endif // AZARAC_NANKAI_BUFFERS >= 2
 

@@ -27,6 +27,10 @@ if (parser.getNankaiProgress(key, progress)) {
 
 `AZARAC_ENABLE_DCX_CAMF=0` は例外で、`Mt44Data` と `getMt44()` は残り、`getMt44()` は常に `nullptr` を返します。
 
+## MT=44 の楕円方位角
+
+`DecodedEllipseCore::azimuth_decideg` は `azimuth_microdeg` に改名されました。格納値も従来の 10 倍の microdegrees（×1,000,000）になり、45 度は `4500000` ではなく `45000000` です。JSON の `azimuth_deg` 出力は変わりません。
+
 ## JSON スキーマ
 
 `toJson()` の出力は MT=43・44 ともに `schema_version: 3` になります。津波（MT=43）の `data` に `notifications` 配列が追加され、通知がない場合も空配列を出力します。厳密に検証する読み手は、従来の出力を版2、新しい出力を版3として扱ってください。構造は [JSON出力仕様](json-formats.md) を参照してください。

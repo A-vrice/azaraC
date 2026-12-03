@@ -394,26 +394,33 @@ private:
         return findOldestBuffer(current_ms, false);
     }
 
-    // 最終更新が最も古いバッファを選ぶ（同値なら先頭スロット。真の LRU ではない）。
+    // 通知済みの完成バッファを未完成より先に候補にし、その中で最終更新が最も古いものを選ぶ（同値なら先頭スロット。真の LRU ではない）。
     // training_only のときは訓練・試験（Rc=7）のバッファだけを対象にし、無ければ -1 を返す。
     // 呼び出し元は findEmptyBuffer() < 0 のときだけ呼ぶので、空バッファは存在しない。
     // 符号なし減算でラップに強い。expireBuffers() が毎回 60s 超を回収するので age は常に 60s 以下。
     int8_t findOldestBuffer(uint64_t current_ms, bool training_only) {
-        uint32_t max_age = 0;
-        int8_t oldest_idx = -1;
+        uint32_t max_complete_age = 0;
+        uint32_t max_incomplete_age = 0;
+        int8_t oldest_complete = -1;
+        int8_t oldest_incomplete = -1;
 
         for (uint8_t i = 0; i < MAX_BUFFERS; ++i) {
             if (training_only && _buffers[i].key.report_classification != 7) {
                 continue;
             }
             const uint32_t age = (uint32_t)(current_ms - _buffers[i].last_update_ms);
-            if (oldest_idx < 0 || age > max_age) {
-                max_age = age;
-                oldest_idx = i;
+            if (_buffers[i].isComplete()) {
+                if (oldest_complete < 0 || age > max_complete_age) {
+                    max_complete_age = age;
+                    oldest_complete = i;
+                }
+            } else if (oldest_incomplete < 0 || age > max_incomplete_age) {
+                max_incomplete_age = age;
+                oldest_incomplete = i;
             }
         }
 
-        return oldest_idx;
+        return oldest_complete >= 0 ? oldest_complete : oldest_incomplete;
     }
 
     void expireBuffers(uint64_t current_ms) {

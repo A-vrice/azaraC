@@ -146,7 +146,7 @@ TEST_CASE("decodeDcx: L-Alert メッセージのデコード") {
     CHECK(dec.main_ellipse.lon_microdeg == 139690855);  // decodeLongitude17(116395)
     CHECK(dec.main_ellipse.semi_major_m == 10933);      // radius code 13
     CHECK(dec.main_ellipse.semi_minor_m == 5979);       // radius code 11
-    CHECK(dec.main_ellipse.azimuth_decideg == 4500000); // decodeAzimuth6(48)
+    CHECK(dec.main_ellipse.azimuth_microdeg == 45000000); // decodeAzimuth6(48)
 }
 
 TEST_CASE("decodeDcx: J-Alert メッセージのデコード") {
@@ -305,7 +305,7 @@ TEST_CASE("decodeDcx: Local Government メッセージのデコード") {
     CHECK(dec.additional_area.ellipse.lon_microdeg == 139689138);  // decodeLongitude17_45_225(68950)
     CHECK(dec.additional_area.ellipse.semi_major_m == 10933);      // radius code 13
     CHECK(dec.additional_area.ellipse.semi_minor_m == 5979);       // radius code 11
-    CHECK(dec.additional_area.ellipse.azimuth_decideg == 4500000); // decodeAzimuth7(96)
+    CHECK(dec.additional_area.ellipse.azimuth_microdeg == 45000000); // decodeAzimuth7(96)
 }
 
 TEST_CASE("decodeDcx: Outside Japan メッセージのデコード") {
