@@ -600,6 +600,7 @@ jobs:
           path: artifacts/extended
 
       - name: Generate comment body
+        id: evaluate
         run: |
           cat  << 'EOF' > comment.md
           ## CI Results
@@ -635,6 +636,7 @@ jobs:
           else
             ext_status="failure ($failed/$total boards)"
           fi
+          echo "extended_status=$ext_status" >> "$GITHUB_OUTPUT"
           echo "| arduino-compile-extended | $ext_status |" >> comment.md
           echo "| macro-size-check | ${{ needs.macro-size-check.result }} |" >> comment.md
           echo "| macro-runtime-test | ${{ needs.macro-runtime-test.result }} |" >> comment.md
@@ -677,3 +679,29 @@ jobs:
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: gh pr comment ${{ github.event.number }} --edit-last --create-if-none --body-file comment.md || true
+
+      - name: Enforce CI result
+        if: always()
+        run: |
+          failed=0
+          for result in \
+            "${{ needs.host-test.result }}" \
+            "${{ needs.sanitizer.result }}" \
+            "${{ needs.fixture-drift.result }}" \
+            "${{ needs.fuzz-test.result }}" \
+            "${{ needs.fuzz-sanitize.result }}" \
+            "${{ needs.arduino-lint.result }}" \
+            "${{ needs.arduino-compile-required.result }}" \
+            "${{ needs.macro-size-check.result }}" \
+            "${{ needs.macro-runtime-test.result }}" \
+            "${{ needs.static-analysis.result }}" \
+            "${{ needs.coverage.result }}" \
+            "${{ needs.platformio-compile.result }}"
+          do
+            [ "$result" = "success" ] || failed=1
+          done
+          [ "${{ steps.evaluate.outputs.extended_status }}" = "success" ] || failed=1
+          if [ "$failed" -ne 0 ]; then
+            echo "One or more CI jobs did not succeed" >&2
+            exit 1
+          fi

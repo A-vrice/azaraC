@@ -192,7 +192,7 @@ Satellite IDは「PRNを表す8bitの下位6bit」（IS-QZSS-DCR-017 §4.3.1）�
 
 メモリ使用量: バッファあたりメタデータ24 B（AVRは23 B）+ `MAX_PAGES×18+1` B。既定63ページで構造体サイズはアラインメント込み1,160 B（AVRは1,158 B）、2バッファで約2.32 KB。バッファ数に比例する（4バッファ・63ページで4,640 B）。
 
-追い出し（エビクション）: 全バッファ使用中は、まず訓練・試験（Rc=7）のバッファから最終更新が最も古いものを解放する。訓練バッファが無い場合、到着した訓練のページは実警報を守るため破棄され、実警報のページであれば実警報同士で最終更新が最も古いものを解放する（同値なら先頭スロット。厳密なLRUではない）。
+追い出し（エビクション）: 全バッファ使用中は、まず訓練・試験（Rc=7）のバッファから最終更新が最も古いものを解放する。訓練バッファが無い場合、到着した訓練のページは実警報を守るため破棄され、実警報のページであれば実警報同士で通知済みの完成バッファを未完成より先に選び、その中で最終更新が最も古いものを解放する（同値なら先頭スロット。厳密なLRUではない）。
 そのため `BUFFERS=1` でも進行中の実警報が訓練で中断されることはない。バッファ数を超える実警報の同時進行には従来どおりの限界があり、60秒タイムアウトがメモリ上限を保証する。
 
 ### 6. JsonSerializer (JSONシリアライザ)
@@ -227,7 +227,7 @@ graph TD
 |---------------|-------------|------|
 | DedupFilter | `AZARAC_DEDUP_SLOTS × 8` B | 既定4,096 B（512スロット）／AVRプリセット512 B。1エントリ = identity 4 B + 受信時刻4 B |
 | Message | 91 B（AVR。DCX/CAMF追加で199 B）／240 B（ホスト・全カテゴリ） | payload枠は有効カテゴリ最大の `sizeof` に `alignas(uint64_t)` を付けた `Mt43Data`。スケッチがグローバルに1個持つとそのまま `.bss` になる |
-| NankaiPageBuffer | メタ24 B（ホスト）／23 B（AVR）+ `MAX_PAGES × 18 + 1` B | 既定63ページで1,160 B（AVR 1,158 B）。AVR既定4ページで96 B。LRUで追い出し |
+| NankaiPageBuffer | メタ24 B（ホスト）／23 B（AVR）+ `MAX_PAGES × 18 + 1` B | 既定63ページで1,160 B（AVR 1,158 B）。AVR既定4ページで96 B。通知済み完成バッファを優先し、最終更新が古いものを追い出し |
 | 定義テーブル | 293,152 B（エントリ行105,488 + 文字列・断片プール187,664、285セクション） | 読み取り専用セクション合計は336,304 B。AVRプリセット（SEISMIC/TSUNAMI、JA）は表 + プールで3,011 B |
 
 計測条件: 全カテゴリ + 日英ラベル有効、64 bitホスト `g++ 15.2 -std=c++17 -O2 -fdata-sections`（生成対象外の4表を含む）。
@@ -244,15 +244,15 @@ Arduinoは `core.a` を最後にリンクするため、先頭クラスタに116
 
 **payload枠の大きさ**: `Mt43Data::storage_size_` は有効カテゴリのpayload型 `sizeof` の最大値（コンパイル時 `constexpr`）。
 AVRプリセットでは最大が津波（69 B）なので `sizeof(Mt43Data)` は82 B、`Message` は91 B（DCX/CAMF有効時は `Mt44Data` が最大になり `Message` 199 B）。
-12種類のpayload型すべてが `AZARAC_ENABLE_*` で定義ごとガードしてあるため、カテゴリを無効にするとRAM枠も連動して縮む。ホストでの実測では、津波系を無効にすると `storage_size_` は88→56 B、全無効では1 Bになる。全無効でも `storage_` が空配列にならないよう、1 Bに切り上げている。
-`EewData`（予報区は `region_bitmap[10]` 保持で34 B）は `AZARAC_ENABLE_EEW` でガード。
+12種類のpayload型すべてが `AZARAC_ENABLE_*` で定義ごとガードしてあるため、カテゴリを無効にするとRAM枠も連動して縮む。ホストでの実測では、津波系を無効にすると `storage_size_` は96→56 B、全無効では1 Bになる。全無効でも `storage_` が空配列にならないよう、1 Bに切り上げている。
+`EewData`（予報区は `region_bitmap[10]` 保持で40 B）は `AZARAC_ENABLE_EEW` でガード。
 payload型はどれも `alignas(uint64_t)` だが、AVRの `alignof(uint64_t)` は1なので実サイズは切り上がらない（ホストは8）。
 ガードの追加箇所は開発者ガイドの「カテゴリ無効時の型ガード」を参照。
 
 **LTOの制約（AVR）**: ArduinoのAVRコアは `-flto` でコンパイル・リンクする。
 inline関数内の `static const char[]` はone-onlyシンボルになり、LTOでは `__section__` が落ちて `.rodata`（リンカスクリプト上 `.data`、実体はSRAM）へ移る。
 そのため生成ヘッダのswitch戦略はcaseリテラルを名前空間スコープの配列として出す。
-`make -C test bench` のstage 5がArduinoレシピ（`-flto`）でリンクしたMega画像のSRAMをゲートする（`MEGA_RAM_BYTES` ≤ 892B）。
+`make -C test bench` のstage 5がArduinoレシピ（`-flto`）でリンクしたMega画像のSRAMをゲートする（`MEGA_RAM_BYTES` ≤ 858B）。
 
 ## 関連ドキュメント
 

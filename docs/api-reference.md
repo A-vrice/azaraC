@@ -522,7 +522,7 @@ struct DecodedEllipse {
     int32_t lon_microdeg;              // 経度（microdegrees、×1,000,000）
     int32_t semi_major_m;              // 長半径（m、km の ×1,000）
     int32_t semi_minor_m;              // 短半径（m、km の ×1,000）
-    int32_t azimuth_decideg;           // 方位角（1e-5 度、×100,000）。名前は歴史的経緯で、3.0.0 で改名を検討
+    int32_t azimuth_microdeg;           // 方位角（microdegrees、×1,000,000）
     int32_t b1_lat_offset_microdeg;    // B1 緯度オフセット（microdegrees）
     int32_t b1_lon_offset_microdeg;    // B1 経度オフセット（microdegrees）
     int32_t b1_refined_semi_major_m;   // B1 反映後の長半径（m）
@@ -611,10 +611,19 @@ uint32_t crc24q(const uint8_t* data, uint16_t bit_len);
 受信した `Message` の `crc24` は `Decoder` が入れた値なので通常は不要ですが、自前の電文生成（テスト送信器、リピータ）や、外部で組み立てた250 bitフレームの検証に使えます。
 
 ```cpp
+static void setFrameBits(uint8_t* buf, uint16_t start, uint8_t len, uint32_t value) {
+    for (uint8_t i = 0; i < len; ++i) {
+        const uint16_t pos = start + len - 1 - i;
+        const uint8_t mask = static_cast<uint8_t>(1u << (7 - (pos & 7)));
+        if ((value >> i) & 1u) buf[pos >> 3] |= mask;
+        else                   buf[pos >> 3] &= static_cast<uint8_t>(~mask);
+    }
+}
+
 uint8_t bits[32] = {};
 // ... 0..225 bit を組み立てる ...
 uint32_t crc = azaraC::crc24q(bits, 226);
-setBits(bits, 226, 24, crc);   // 226..249 bit に CRC を置く
+setFrameBits(bits, 226, 24, crc);   // 226..249 bit に CRC を置く
 ```
 
 ---

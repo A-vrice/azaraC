@@ -427,8 +427,8 @@ azarashiは `azarashi.json.to_json_dict()` の完全レコード。
 |---|---|---|
 | azarashiレコード全体 | 613,976 | 2,692 |
 | azarashi `data` のみ | 371,812 | 1,630 |
-| azaraCレコード全体 | 260,750 | 1,143 |
-| azaraC `data` のみ | 203,609 | 893 |
+| azaraCレコード全体 | 262,462 | 1,151 |
+| azaraC `data` のみ | 205,321 | 900 |
 
 同じ228通を `make -C test decode`（`test/decode_to_json --raw`）と `azarashi.json.to_json_dict()` に通し、それぞれ `json.dumps(…, separators=(',',':'))` で測って再現できる（津波の `height_lower` / `height_upper`（§2.3）を含む）。
 

@@ -119,7 +119,7 @@ Arduino Uno 用の最小例です。Uno には Serial1 が無いため、GNSS �
 `azaraC_config.h` の AVR プリセットにより SEISMIC/TSUNAMI のみ有効化され、32KB Flash に収まります。
 ATmega2560（Mega）でも既定は同じ SEISMIC/TSUNAMI のみです。
 DCX/CAMF を使う場合は `-DAZARAC_ENABLE_DCX_CAMF=1`（または `-DAZARAC_AVR_LARGE_FLASH=1`）を明示します。
-（DCX/CAMF 入りは日本語でフラッシュ148KB / RAM 892B を実測。Arduino コアの実ビルド（`-flto`）でも RAM 892B で同じ — switch 戦略のリテラルは LTO の section 属性落ちを避けるため名前空間スコープに置いている）。
+（DCX/CAMF 入りは日本語でフラッシュ約148KB / RAM 858B を実測。値は avr-gcc・Arduino コア・最適化設定で変わるため、更新後は `make -C test bench` で再計測してください。Arduino コアの実ビルド（`-flto`）でも RAM 858B で同じ — switch 戦略のリテラルは LTO の section 属性落ちを避けるため名前空間スコープに置いている）。
 
 **配線 (Arduino Uno)**:
 
