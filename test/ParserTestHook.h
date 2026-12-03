@@ -16,6 +16,12 @@ struct ParserTestHook {
         return parser.observeClock(now_ms);
     }
 
+#if AZARAC_ENABLE_DEDUP || AZARAC_ENABLE_NANKAI
+    static uint64_t lastNowMs(const Parser& parser) {
+        return parser._last_now_ms;
+    }
+#endif
+
 #if AZARAC_ENABLE_NANKAI
     static const NankaiPageBuffer* getBuffer(const Parser& parser, const NankaiPageKey& key) {
         return parser._nankaiBuffers.getBuffer(key);

@@ -108,10 +108,10 @@ def gen_nankai(data_dir):
               newline='\n') as f:
         json.dump(results, f, ensure_ascii=False, indent=2, default=json_serial)
     print(f"  {len(results)} Nankai messages -> nankai_vectors.json")
-    write_digest()
-    print("  nankai_vectors.sha256 updated")
 
     _write_nankai_header(data_dir, pages, total)
+    write_digest()
+    print("  nankai_vectors.sha256 updated")
 
 
 def gen_nankai_header_from_json(data_dir):

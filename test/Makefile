@@ -626,7 +626,7 @@ test-clock-idle:
 		$(CXX) -std=c++17 -Wall -Wextra -Istub_arduino -Istub -I../src -DAZARAC_TESTING=1 -DARDUINO=1 $$flags \
 			-ffunction-sections -fdata-sections tools/clock_idle_probe.cpp ../src/Parser.cpp ../src/internal/Dedup.cpp \
 			../src/framer/UbxFramer.cpp ../src/framer/NmeaFramer.cpp \
-			$(CLOCK_IDLE_LDFLAGS) -o clock_idle_probe; \
+			$(CLOCK_IDLE_LDFLAGS) $(LDFLAGS) -o clock_idle_probe; \
 		./clock_idle_probe; \
 	done; $(RM) clock_idle_probe clock_idle_probe.exe
 

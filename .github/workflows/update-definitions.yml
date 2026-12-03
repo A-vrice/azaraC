@@ -55,6 +55,7 @@ jobs:
       # 既定の GITHUB_TOKEN で作った PR は push では CI が起動せず、pull_request も
       # 「承認待ち」で止まる（GitHub の仕様）。無人実行では誰も承認しないため、
       # PR を作る前にここで落とす。トークン種別に依存しないのが利点。
+      # ラベル出力が変わる更新は互換性の判断が必要なので、このゲートで自動PRを止める。
       - name: Install host + AVR toolchain
         if: steps.ver.outputs.changed == 'true'
         run: |

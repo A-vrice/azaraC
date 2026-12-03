@@ -5,12 +5,13 @@
 出力: test/fuzz/corpus/{nmea_,raw_,ubx_}<sha256(元データ)[:16]>
 先頭バイトは fuzz_libfuzzer.cpp の経路番号。raw ベクタは UBX に包んで JSON 経路に送る。
 
-冪等: 既存の nmea_/raw_/ubx_ 接頭辞ファイルを削除してから書き出すので、再実行でツリーが一致する。
+冪等: nmea_/raw_/ubx_ 接頭辞の生成物だけを最新へ置き換えるので、再実行でツリーが一致する。
 使い方: python test/scripts/gen_fuzz_corpus.py （リポジトリルートから）
 """
 import hashlib
 import json
 import sys
+import tempfile
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[2]
@@ -34,35 +35,52 @@ def ubx_packet(raw: bytes, svid: int) -> bytes:
     return b"\xB5\x62" + body + bytes([ck_a, ck_b])
 
 
+def is_generated_seed(path: Path) -> bool:
+    return path.is_file() and path.name.startswith(("nmea_", "raw_", "ubx_"))
+
+
 def main():
     OUT.mkdir(parents=True, exist_ok=True)
-    for old in OUT.iterdir():
-        if old.is_file() and old.name.split("_")[0] in ("nmea", "raw", "ubx"):
-            old.unlink()
-
     counts = {"nmea": 0, "raw": 0, "ubx": 0}
-    for name in VECTORS:
-        for entry in json.loads((DATA / name).read_text(encoding="utf-8")):
-            nmea = entry.get("nmea")
-            if nmea:
-                content = (nmea + "\r\n").encode("ascii")
-                (OUT / f"nmea_{hashlib.sha256(content).hexdigest()[:16]}").write_bytes(b"\x01" + content)
-                counts["nmea"] += 1
+    new_names = set()
 
-            params = entry.get("params") or {}
-            hexmsg = params.get("message")
-            if not hexmsg:
-                continue
-            raw = bytes.fromhex(hexmsg)
-            if len(raw) != 32:
-                continue
-            (OUT / f"raw_{hashlib.sha256(raw).hexdigest()[:16]}").write_bytes(b"\x03" + ubx_packet(raw, 58))
-            counts["raw"] += 1
+    # 入力をすべて処理できるまで既存シードへ触れない。
+    with tempfile.TemporaryDirectory(prefix=".corpus-", dir=OUT) as tmp:
+        tmp_path = Path(tmp)
+        for name in VECTORS:
+            for entry in json.loads((DATA / name).read_text(encoding="utf-8")):
+                nmea = entry.get("nmea")
+                if nmea:
+                    content = (nmea + "\r\n").encode("ascii")
+                    seed_name = f"nmea_{hashlib.sha256(content).hexdigest()[:16]}"
+                    (tmp_path / seed_name).write_bytes(b"\x01" + content)
+                    new_names.add(seed_name)
+                    counts["nmea"] += 1
 
-            svid = params.get("satellite_id", 58)
-            packet = ubx_packet(raw, svid)
-            (OUT / f"ubx_{hashlib.sha256(packet).hexdigest()[:16]}").write_bytes(b"\x02" + packet)
-            counts["ubx"] += 1
+                params = entry.get("params") or {}
+                hexmsg = params.get("message")
+                if not hexmsg:
+                    continue
+                raw = bytes.fromhex(hexmsg)
+                if len(raw) != 32:
+                    continue
+                seed_name = f"raw_{hashlib.sha256(raw).hexdigest()[:16]}"
+                (tmp_path / seed_name).write_bytes(b"\x03" + ubx_packet(raw, 58))
+                new_names.add(seed_name)
+                counts["raw"] += 1
+
+                svid = params.get("satellite_id", 58)
+                packet = ubx_packet(raw, svid)
+                seed_name = f"ubx_{hashlib.sha256(packet).hexdigest()[:16]}"
+                (tmp_path / seed_name).write_bytes(b"\x02" + packet)
+                new_names.add(seed_name)
+                counts["ubx"] += 1
+
+        for new in tmp_path.iterdir():
+            new.replace(OUT / new.name)
+        for old in OUT.iterdir():
+            if is_generated_seed(old) and old.name not in new_names:
+                old.unlink()
 
     total = sum(counts.values())
     print(f"corpus: {total} files ({counts['nmea']} nmea, {counts['raw']} raw, {counts['ubx']} ubx) -> {OUT}")
