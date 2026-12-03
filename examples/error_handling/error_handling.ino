@@ -72,7 +72,7 @@ void printStatistics() {
 }
 
 // 注意: Parser::feed() が true を返した時点で msg.valid == true は保証されている。
-// この関数は feed() の前にしか呼ばれないので、msg.valid のチェックはデッドコード。
+// この関数は feed() が true を返した後に呼ばれるので、msg.valid のチェックはデッドコード。
 bool validateMessage(const azaraC::Message& msg) {
     // SVIDの範囲チェック (QZSS L1S PRN: 181-191)
     if (msg.svid < QZSS_SVID_MIN || msg.svid > QZSS_SVID_MAX) {
@@ -160,18 +160,20 @@ void setup() {
     #if defined(ARDUINO_ESP32C3_DEV) || defined(CONFIG_IDF_TARGET_ESP32C3)
         Serial1.begin(9600, SERIAL_8N1, /*rx=*/4, /*tx=*/5);
     #elif defined(CONFIG_IDF_TARGET_ESP32C6) || defined(ARDUINO_ESP32C6_DEV)
+        // ESP32-C6 は GPIO16/17 が UART0（Serial 出力）なので別ピンを使う
         Serial1.begin(9600, SERIAL_8N1, /*rx=*/4, /*tx=*/5);
     #elif defined(ESP32)
+        // classic ESP32 は GPIO16/17 が UART2 の既定。S3 などは配線に合わせて変更する
         Serial1.begin(9600, SERIAL_8N1, /*rx=*/16, /*tx=*/17);
     #else
-        Serial1.begin(9600, SERIAL_8N1);
+        Serial1.begin(9600, SERIAL_8N1);   // Mega など Serial1 を持つ非 ESP32 ボードの既定ピン
     #endif
     Serial.println(F("[azaraC] error_handling ready"));
     Serial.println(F("Waiting for QZSS messages..."));
 }
 
 void loop() {
-    parser.updateClock();  // 無受信期間も時計を観測する
+    parser.updateClock();  // 無受信期間でも 32 bit 時刻の折り返しを観測する
     while (Serial1.available()) {
         uint8_t b = static_cast<uint8_t>(Serial1.read());
 

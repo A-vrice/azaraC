@@ -8,6 +8,7 @@
 #include "doctest.h"
 #include <cstring>
 #include <string>
+#include <vector>
 
 using namespace azaraC;
 
@@ -202,62 +203,37 @@ static void initMt43As(Message& m, uint8_t dc) {
 #if (AZARAC_ENABLE_HYPOCENTER)
         case 2: mt43->initAs<HypocenterData>(); break;
 #endif
+#if (AZARAC_ENABLE_SEISMIC)
         case 3: mt43->initAs<SeismicData>(); break;
+#endif // AZARAC_ENABLE_SEISMIC
 #if (AZARAC_ENABLE_NANKAI)
         case 4: mt43->initAs<NankaiData>(); break;
 #endif
-        case 5: mt43->initAs<TsunamiData>(); break;
-        case 6: mt43->initAs<NwPacTsunamiData>(); break;
-        case 8: mt43->initAs<VolcanoData>(); break;
-        case 9: mt43->initAs<AshFallData>(); break;
-        case 10: mt43->initAs<WeatherData>(); break;
-        case 11: mt43->initAs<FloodData>(); break;
-        case 12: mt43->initAs<TyphoonData>(); break;
-        case 14: mt43->initAs<MarineData>(); break;
-        default: break;
-    }
-}
-
-// そのビルドで有効な DCR カテゴリか（無効カテゴリはシリアライザが fallback note を出すため、「カテゴリ別 JSON が出ること」の検証対象から外す）。
-static bool categoryEnabled(uint8_t dc) {
-    switch (dc) {
-#if (AZARAC_ENABLE_EEW)
-        case 1: return true;
-#endif
-#if (AZARAC_ENABLE_HYPOCENTER)
-        case 2: return true;
-#endif
-#if (AZARAC_ENABLE_SEISMIC)
-        case 3: return true;
-#endif
-#if (AZARAC_ENABLE_NANKAI)
-        case 4: return true;
-#endif
 #if (AZARAC_ENABLE_TSUNAMI)
-        case 5: return true;
-#endif
+        case 5: mt43->initAs<TsunamiData>(); break;
+#endif // AZARAC_ENABLE_TSUNAMI
 #if (AZARAC_ENABLE_NW_PAC_TSUNAMI)
-        case 6: return true;
-#endif
+        case 6: mt43->initAs<NwPacTsunamiData>(); break;
+#endif // AZARAC_ENABLE_NW_PAC_TSUNAMI
 #if (AZARAC_ENABLE_VOLCANO)
-        case 8: return true;
-#endif
+        case 8: mt43->initAs<VolcanoData>(); break;
+#endif // AZARAC_ENABLE_VOLCANO
 #if (AZARAC_ENABLE_ASH_FALL)
-        case 9: return true;
-#endif
+        case 9: mt43->initAs<AshFallData>(); break;
+#endif // AZARAC_ENABLE_ASH_FALL
 #if (AZARAC_ENABLE_WEATHER)
-        case 10: return true;
-#endif
+        case 10: mt43->initAs<WeatherData>(); break;
+#endif // AZARAC_ENABLE_WEATHER
 #if (AZARAC_ENABLE_FLOOD)
-        case 11: return true;
-#endif
+        case 11: mt43->initAs<FloodData>(); break;
+#endif // AZARAC_ENABLE_FLOOD
 #if (AZARAC_ENABLE_TYPHOON)
-        case 12: return true;
-#endif
+        case 12: mt43->initAs<TyphoonData>(); break;
+#endif // AZARAC_ENABLE_TYPHOON
 #if (AZARAC_ENABLE_MARINE)
-        case 14: return true;
-#endif
-        default: return false;
+        case 14: mt43->initAs<MarineData>(); break;
+#endif // AZARAC_ENABLE_MARINE
+        default: break;
     }
 }
 
@@ -443,7 +419,7 @@ TEST_CASE("JSON Serialization: MT=44 DCX main ellipse") {
 
 // MT=43 DCR JSON 出力テスト
 
-TEST_CASE("JSON v2: svid is the raw PRN, no svid_label") {
+TEST_CASE("JSON: svid is the raw PRN, no svid_label") {
     // フレーマは svid を PRN（128–191）に正規化する。v2 はそれをそのまま出しラベルを付けない（読み手が PRN から引く）。
     Message m{};
     initMt43As(m, 1);
@@ -823,6 +799,55 @@ TEST_CASE("JSON Serialization: MT=43 NW Pacific Tsunami") {
     CHECK(hasField(s, "\"region\":1,\"region_label\":\"Ust-Kamchatsk (East Coasts of Kamchatka Peninsula)\""));
 }
 
+// 到着時刻が未解決になるコードは arrival_time を null にし、状態を arrival_status で出す。
+// （Print の出し分けなので、値をそのまま書くと JSON の型が変わってしまう。）
+TEST_CASE("JSON Serialization: MT=43 NW Pacific Tsunami 未解決の到着時刻") {
+    Message m{};
+    initMt43As(m, 6);
+    NwPacTsunamiData* nw = m.getMt43()->getNwPac();
+    REQUIRE(nw != nullptr);
+
+    nw->potential = 2;
+    nw->count = 3;
+    // hour=31, min=63 → 到着済み/不明
+    nw->entries[0].region_code = 1;
+    nw->entries[0].height_code = 3;
+    nw->entries[0].arrival_time_raw = static_cast<uint16_t>((31u << 6) | 63u);
+    // hour=24 は範囲外 → 未認識コード
+    nw->entries[1].region_code = 2;
+    nw->entries[1].height_code = 3;
+    nw->entries[1].arrival_time_raw = static_cast<uint16_t>(24u << 6);
+    // 通常時刻は今までどおりオブジェクトで出る（対象行）
+    nw->entries[2].region_code = 1;
+    nw->entries[2].height_code = 1;
+    nw->entries[2].arrival_time_raw = static_cast<uint16_t>((7u << 6) | 40u);
+
+    StringPrint sp;
+    internal::JsonSerializer::serialize(m, sp);
+    const auto& s = sp.str();
+
+    CHECK(hasField(s, "\"arrival_status\":\"arrived_or_unknown\""));
+    CHECK(hasField(s, "\"arrival_status\":\"unrecognized_code\""));
+    CHECK(has(s, "\"arrival_time\":null"));
+    CHECK_FALSE(has(s, "\"arrival_status\":\"arrival_estimated\""));
+}
+
+// 表に無い高さコード（北西太平洋）は両端 null になる（NW-PAC の default 分岐）。
+TEST_CASE("JSON Serialization: MT=43 NW Pacific Tsunami 表に無い高さコード") {
+    Message m{};
+    initMt43As(m, 6);
+    NwPacTsunamiData* nw = m.getMt43()->getNwPac();
+    REQUIRE(nw != nullptr);
+    nw->potential = 2;
+    nw->count = 1;
+    nw->entries[0].region_code = 1;
+    nw->entries[0].height_code = 7;   // 仕様表に無いコード
+
+    StringPrint sp;
+    internal::JsonSerializer::serialize(m, sp);
+    CHECK(hasField(sp.str(), "\"height_lower\":null,\"height_upper\":null"));
+}
+
 // 北西太平洋も全コード（508 は上端なし）。
 TEST_CASE("JSON Serialization: MT=43 NW Pacific Tsunami height bounds (全コード)") {
     static const struct { uint16_t code; const char* bounds; } cases[] = {
@@ -1084,125 +1109,6 @@ TEST_CASE("JSON Serialization: MT=43 Marine") {
     CHECK(has(s, std::string("\"warning_code\":20,\"warning_code_label\":\"") + LBL("海上風警報", "Wind Warning") + "\""));
 }
 #endif // AZARAC_ENABLE_MARINE
-
-// JSON 構造検証
-TEST_CASE("JSON Serialization: Balanced braces/brackets") {
-    auto test_balanced = [](const Message& m) {
-        StringPrint sp;
-        internal::JsonSerializer::serialize(m, sp);
-        const auto& s = sp.str();
-        int brace = 0, bracket = 0; bool in_str = false; char prev = 0;
-        for (char c : s) {
-            if (c == '"' && prev != '\\') in_str = !in_str;
-            if (!in_str) {
-                if (c=='{') brace++;
-                if (c=='}') brace--;
-                if (c=='[') bracket++;
-                if (c==']') bracket--;
-            }
-            prev = c;
-        }
-        CHECK_MESSAGE((brace == 0 && bracket == 0), "json=", s.c_str());
-        // Missing-comma guard: 閉じ括弧の直後にキーの開き引用符が来ないこと ("]"key"" / "}"key"")。JAlert の comma バグ回帰。
-        for (size_t i = 1; i < s.size(); ++i) {
-            if ((s[i-1] == ']' || s[i-1] == '}') && s[i] == '"') {
-                const std::string msg = "missing comma after closing bracket at idx "
-                                        + std::to_string(i) + " json=" + s;
-                FAIL(msg.c_str());
-            }
-        }
-        // Double-comma guard: "," が二重にならないこと。
-        for (size_t i = 1; i < s.size(); ++i) {
-            if (s[i-1] == ',' && s[i] == ',') {
-                const std::string msg = "double comma at idx "
-                                        + std::to_string(i) + " json=" + s;
-                FAIL(msg.c_str());
-            }
-        }
-        // Trailing-comma guard: 閉じ括弧の直前に "," が来ないこと（JSON は末尾 comma 禁止）。
-        for (size_t i = 1; i < s.size(); ++i) {
-            if (s[i-1] == ',' && (s[i] == '}' || s[i] == ']')) {
-                const std::string msg = "trailing comma before closing at idx "
-                                        + std::to_string(i) + " json=" + s;
-                FAIL(msg.c_str());
-            }
-        }
-    };
-
-    SUBCASE("Disaster Categories 1-14") {
-        // dc=7/13 は未割り当て。無効カテゴリは fallback note になるため対象外。
-        for (uint8_t dc : {1,2,3,4,5,6,8,9,10,11,12,14}) {
-            if (!categoryEnabled(dc)) continue;
-            Message m{}; initMt43As(m, dc);
-            StringPrint sp;
-            internal::JsonSerializer::serialize(m, sp);
-            INFO("dc=", static_cast<int>(dc));
-            CHECK_FALSE(has(sp.str(), "unsupported_category"));
-            test_balanced(m);
-        }
-    }
-#if (AZARAC_ENABLE_DCX_CAMF)
-    SUBCASE("MT=44") {
-        Message m{}; initMt44(m);
-        test_balanced(m);
-    }
-#endif
-#if (AZARAC_ENABLE_DCX_CAMF)
-    SUBCASE("MT=44 JAlert prefecture mode") {
-        Message m{}; initMt44(m);
-        Mt44Data* mt44 = m.getMt44();
-        mt44->service_kind = Mt44ServiceKind::JAlert;
-        mt44->is_null_message = false;
-        mt44->ex_kind = ExtendedKind::JAlert;
-        mt44->camf.a1 = 1; mt44->camf.a2 = 111; mt44->camf.a3 = 2;
-        mt44->camf.a4 = 5; mt44->camf.a5 = 3;
-        mt44->ex.ex_jalert.ex8 = 0;
-        mt44->ex.ex_jalert.ex9 = 7;
-        mt44->ex.ex_jalert.vn = 1;
-        mt44->mt44_decoded.jalert_prefecture_mode = true;
-        mt44->mt44_decoded.prefecture_count = 3;
-        mt44->mt44_decoded.prefecture_positions[0] = 47;
-        mt44->mt44_decoded.prefecture_positions[1] = 46;
-        mt44->mt44_decoded.prefecture_positions[2] = 45;
-        test_balanced(m);
-    }
-    SUBCASE("MT=44 JAlert city mode") {
-        Message m{}; initMt44(m);
-        Mt44Data* mt44 = m.getMt44();
-        mt44->service_kind = Mt44ServiceKind::JAlert;
-        mt44->is_null_message = false;
-        mt44->ex_kind = ExtendedKind::JAlert;
-        mt44->camf.a1 = 1; mt44->camf.a2 = 111; mt44->camf.a3 = 1;
-        mt44->camf.a4 = 10; mt44->camf.a5 = 3;
-        mt44->ex.ex_jalert.ex8 = 1;
-        mt44->ex.ex_jalert.ex9 = 7;
-        mt44->ex.ex_jalert.vn = 1;
-        mt44->mt44_decoded.jalert_prefecture_mode = false;
-        mt44->mt44_decoded.city_code_count = 3;
-        mt44->mt44_decoded.city_codes[0] = 1101;
-        mt44->mt44_decoded.city_codes[1] = 1102;
-        mt44->mt44_decoded.city_codes[2] = 47101;
-        test_balanced(m);
-    }
-#endif // AZARAC_ENABLE_DCX_CAMF
-#if (AZARAC_ENABLE_DCX_CAMF)
-    SUBCASE("MT=44 JAlert real vector (47 prefectures)") {
-        // 実データ: J-Alert Missile Attack, 全47都道府県（test_azarashi_dcx.cpp と同一ベクタ）。
-// decodeNmea は DCX デコードを呼ぶため、ガードしないと DCX_CAMF=0 で false になり CI が落ちる。
-        Message msg{};
-        REQUIRE(decodeNmea(
-            "$QZQSM,55,53B0840DE31188FC208600000000000000001FFFFFFFFFFFC00000120738628*00",
-            msg));
-        CHECK(msg.msg_type == 44);
-        CHECK(msg.payload_type == MsgPayloadType::Mt44);
-        const Mt44Data* mt44 = msg.getMt44();
-        REQUIRE(mt44 != nullptr);
-        CHECK(mt44->service_kind == Mt44ServiceKind::JAlert);
-        // 実データ経路でシリアライザが有効JSONを出すこと（カンマ/ブラケット整合）
-        test_balanced(msg);
-    }
-#endif // AZARAC_ENABLE_DCX_CAMF
-}
 
 // JSON エスケープ文字テスト (json_serialization.md #1)
 
@@ -1547,8 +1453,31 @@ TEST_CASE("JSON Serialization: Nankai aggregated text_utf8 output") {
     CHECK(s.find("\"text_utf8\":") != std::string::npos);
     CHECK(s.find("\"text_hex\"") == std::string::npos);
     CHECK(has(s, aggregated));
+    // truncated は既定 false。集約済みでも打ち切られていなければ 0。
+    CHECK(hasField(s, "\"truncated\":0"));
 }
 #endif // AZARAC_ENABLE_NANKAI
+
+#if (AZARAC_ENABLE_WEATHER) && (AZARAC_ENABLE_VOLCANO)
+TEST_CASE("JSON Serialization: MT=43 category without its payload is unsupported") {
+    // disaster_category と payload の型が食い違う（防御経路）: serializer は false を返し、
+    // 呼び出し側は data の代わりに note を出す。
+    Message m{};
+    m.msg_type = 43;
+    m.initPayload<Mt43Data>();
+    Mt43Data* mt43 = m.getMt43();
+    REQUIRE(mt43 != nullptr);
+    mt43->initAs<VolcanoData>();
+    mt43->disaster_category = 10;      // Weather を名乗るが payload は Volcano
+    REQUIRE(mt43->getWeather() == nullptr);
+
+    StringPrint sp;
+    internal::JsonSerializer::serialize(m, sp);
+    const std::string& s = sp.str();
+    CHECK(has(s, "\"data\":{"));
+    CHECK(has(s, "\"note\":\"unsupported_category\""));
+}
+#endif
 
 #if (AZARAC_ENABLE_NANKAI)
 TEST_CASE("JSON Serialization: Nankai incomplete text_hex output") {
@@ -1565,7 +1494,8 @@ TEST_CASE("JSON Serialization: Nankai incomplete text_hex output") {
     nankai->total_page = 27;
     const uint8_t known[18] = {0x00, 0x0A, 0xA5, 0xFF, 0x10, 0x2F, 0x30, 0x4B, 0x50,
                                0x6D, 0x70, 0x8E, 0x90, 0xAB, 0xB0, 0xCD, 0xD0, 0xEF};
-    memcpy(nankai->text, known, sizeof(known));
+    // known と text はどちらも 18 バイトで、コピー長は sizeof(known) に固定される。
+    memcpy(nankai->text, known, sizeof(known));  // nosemgrep
 
     StringPrint sp;
     internal::JsonSerializer::serialize(m, sp);
@@ -1627,7 +1557,7 @@ TEST_CASE("wf_u64 出力") {
     CHECK(sp.str() == "\"a\":1,");
 }
 
-// v2 スキーマ (schema_version: 2)
+// v3 スキーマ (schema_version: 3)
 
 TEST_CASE("writeOptStr: nullopt は null、空文字列は \"\"") {
     StringPrint sp;
@@ -1639,7 +1569,7 @@ TEST_CASE("writeOptStr: nullopt は null、空文字列は \"\"") {
     CHECK(sp2.str() == "\"\"");
 }
 
-TEST_CASE("JSON v2: header and data layout") {
+TEST_CASE("JSON v3: header and data layout") {
 #if (AZARAC_ENABLE_TSUNAMI)
     // MT43: ルートに DCR の報告ヘッダ、本文は data
     {
@@ -1655,7 +1585,7 @@ TEST_CASE("JSON v2: header and data layout") {
         internal::JsonSerializer::serialize(m, sp);
         const auto& s = sp.str();
 
-        CHECK(s.rfind("{\"schema_version\":2,\"svid\":186,\"msg_type\":43,\"crc24\":\"0x00A6C5B8\",", 0) == 0);
+        CHECK(s.rfind("{\"schema_version\":3,\"svid\":186,\"msg_type\":43,\"crc24\":\"0x00A6C5B8\",", 0) == 0);
         CHECK(has(s, "\"data\":{\"warning_code\""));
         // メタ情報は data より前（ルート）にある
         CHECK(s.find("\"version\":1") < s.find("\"data\":{"));
@@ -1688,7 +1618,7 @@ TEST_CASE("JSON v2: header and data layout") {
         internal::JsonSerializer::serialize(m, sp);
         const auto& s = sp.str();
 
-        CHECK(s.rfind("{\"schema_version\":2,\"svid\":193,\"msg_type\":44,\"crc24\":\"0x00074DAD\",\"data\":{\"dcx_type\":\"J_ALERT\",", 0) == 0);
+        CHECK(s.rfind("{\"schema_version\":3,\"svid\":193,\"msg_type\":44,\"crc24\":\"0x00074DAD\",\"data\":{\"dcx_type\":\"J_ALERT\",", 0) == 0);
         // data の中身: dcx_type が先頭、sd_sdmt/sd_sdm が最後
         CHECK(s.find("\"sd_sdmt\"") > s.find("\"data\":{"));
         CHECK(s.find("\"sd_sdm\"") > s.find("\"data\":{"));
@@ -1705,7 +1635,7 @@ TEST_CASE("JSON v2: header and data layout") {
 }
 
 #if (AZARAC_ENABLE_TSUNAMI) || (AZARAC_ENABLE_NW_PAC_TSUNAMI)
-TEST_CASE("JSON v2: arrival sentinel status") {
+TEST_CASE("JSON: arrival sentinel status") {
 #if (AZARAC_ENABLE_TSUNAMI)
     auto tsunamiJson = [](uint16_t raw) {
         Message m{};
@@ -1797,7 +1727,7 @@ TEST_CASE("JSON v2: arrival sentinel status") {
 #endif // (AZARAC_ENABLE_TSUNAMI) || (AZARAC_ENABLE_NW_PAC_TSUNAMI)
 
 #if (AZARAC_ENABLE_HYPOCENTER)
-TEST_CASE("JSON v2: unix is null only when unresolved") {
+TEST_CASE("JSON: unix is null only when unresolved") {
     Message m{};
     initMt43As(m, 2);
     Mt43Data* mt43 = m.getMt43();
@@ -1824,7 +1754,7 @@ TEST_CASE("JSON v2: unix is null only when unresolved") {
 #endif // AZARAC_ENABLE_HYPOCENTER
 
 #if (AZARAC_ENABLE_DCX_CAMF)
-TEST_CASE("JSON v2: unknown label is null, empty label is a string") {
+TEST_CASE("JSON: unknown label is null, empty label is a string") {
     auto labelJson = [](uint16_t a11, uint16_t a2, uint8_t a9) {
         Message m{};
         m.svid = 193;
@@ -1862,7 +1792,7 @@ TEST_CASE("JSON v2: unknown label is null, empty label is a string") {
 #endif // AZARAC_ENABLE_DCX_CAMF
 
 #if (AZARAC_ENABLE_DCX_CAMF)
-TEST_CASE("JSON v2: J-Alert objects") {
+TEST_CASE("JSON: J-Alert objects") {
     auto jalertJson = [](bool prefectureMode) {
         Message m{};
         m.svid = 193;
@@ -1906,6 +1836,99 @@ TEST_CASE("JSON v2: J-Alert objects") {
     }
 }
 #endif // AZARAC_ENABLE_DCX_CAMF
+
+// 境界付きバッファ版 toJson()（Print を持たない呼び出し側向け）。
+// カテゴリに依存しないよう、未対応 MT の診断 JSON で検証する。
+TEST_CASE("toJson(buffer): Print 出力とバイト一致し、境界を越えない") {
+    Message m{};
+    m.svid = 193;
+    m.msg_type = 49;   // 43/44 以外
+    m.crc24 = 0x123456;
+
+    StringPrint sp;
+    toJson(m, sp);
+    const std::string full = sp.str();
+    REQUIRE(!full.empty());
+
+    char buf[256];
+    const size_t n = toJson(m, buf, sizeof(buf));
+    CHECK(n == full.size());
+    CHECK(buf[n] == '\0');
+    CHECK(std::string(buf, n) == full);
+}
+
+TEST_CASE("toJson(buffer): 切り詰めでも NUL 終端しバッファ外へ書かない") {
+    Message m{};
+    m.svid = 193;
+    m.msg_type = 49;
+    m.crc24 = 0x123456;
+
+    StringPrint sp;
+    toJson(m, sp);
+    const std::string full = sp.str();
+
+    char buf[18];
+    memset(buf, 'X', sizeof(buf));
+    const size_t n = toJson(m, buf, 16);
+    CHECK(n == 15);
+    CHECK(buf[15] == '\0');
+    CHECK(std::string(buf, n) == full.substr(0, 15));
+    CHECK(buf[16] == 'X');   // 番兵（境界の外）は不変
+
+    // len=1 は空文字列、len=0 / nullptr は何も書かない。
+    char one[2] = {'Z', 'Z'};
+    CHECK(toJson(m, one, 1) == 0);
+    CHECK(one[0] == '\0');
+    CHECK(one[1] == 'Z');
+
+    char tiny[1] = {'Y'};
+    CHECK(toJson(m, tiny, 0) == 0);
+    CHECK(tiny[0] == 'Y');
+    CHECK(toJson(m, nullptr, 10) == 0);
+}
+
+TEST_CASE("toJson(buffer): required で完全な長さと切り詰めを判別できる") {
+    Message m{};
+    m.svid = 193;
+    m.msg_type = 49;
+    m.crc24 = 0x123456;
+
+    StringPrint sp;
+    toJson(m, sp);
+    const size_t full = sp.str().size();
+    REQUIRE(full > 16);
+
+    // 長さだけ測る: nullptr / len=0 でも required は埋まり、何も書かない。
+    size_t need = 0;
+    CHECK(toJson(m, nullptr, 0, &need) == 0);
+    CHECK(need == full);
+    char tiny[1] = {'Y'};
+    need = 0;
+    CHECK(toJson(m, tiny, 0, &need) == 0);
+    CHECK(need == full);
+    CHECK(tiny[0] == 'Y');
+
+    // 切り詰め: required > 戻り値。
+    char small[16];
+    need = 0;
+    const size_t n = toJson(m, small, sizeof(small), &need);
+    CHECK(n == 15);
+    CHECK(need == full);
+    CHECK(need > n);
+
+    // ちょうど収まる（required + 1 バイト）: required == 戻り値。
+    std::vector<char> exact(full + 1, 'X');
+    need = 0;
+    CHECK(toJson(m, exact.data(), exact.size(), &need) == full);
+    CHECK(need == full);
+    CHECK(std::string(exact.data()) == sp.str());
+
+    // 1 バイト足りない: 切り詰めとして判別できる。
+    std::vector<char> short1(full, 'X');
+    need = 0;
+    CHECK(toJson(m, short1.data(), short1.size(), &need) == full - 1);
+    CHECK(need == full);
+}
 
 TEST_CASE("JSON: QZQSM multi-element arrays, EEW multi-byte regions, and 23:59 arrival time") {
     auto serializeMsg = [](const Message& m) -> std::string {

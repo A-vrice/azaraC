@@ -1,11 +1,49 @@
-// UBX/NMEA フレーマーの統合テスト
+// UBX/NMEA とカスタムフレーマーの統合テスト
 
 #define ARDUINO 0
+#include <azaraC.h>
 #include "../test_helpers.h"
 #include "doctest.h"
 #include <cstring>
 
 using namespace azaraC;
+
+namespace custom_framer_example {
+class SerialStub : public Print {
+public:
+    void begin(unsigned long) {}
+    explicit operator bool() const { return true; }
+    int available() const { return 0; }
+    int read() const { return -1; }
+};
+
+SerialStub Serial;
+uint32_t millis() { return 0; }
+void delay(uint32_t) {}
+
+#include "../../examples/custom_framer/custom_framer.ino"
+}
+
+TEST_CASE("Custom framer discards overlong lines and recovers") {
+    custom_framer_example::AzcLineFramer framer;
+    Frame out{};
+    const std::string valid = "AZC,184,53" + std::string(62, '0');
+    const std::string overlong = valid + '\0' + std::string(80, 'x');
+    for (uint8_t byte : overlong) CHECK_FALSE(framer.feed(byte, out));
+
+    SUBCASE("newline discards the overlong line") {
+        CHECK_FALSE(framer.feed('\n', out));
+    }
+    SUBCASE("reset discards the partial overlong line") {
+        framer.reset();
+    }
+
+    for (uint8_t byte : valid) CHECK_FALSE(framer.feed(byte, out));
+    CHECK_FALSE(framer.feed('\r', out));
+    REQUIRE(framer.feed('\n', out));
+    CHECK(out.svid == 184);
+    CHECK(out.bits[0] == 0x53);
+}
 
 // UBX テスト
 
@@ -407,6 +445,61 @@ TEST_CASE("UBX: Two consecutive frames decoded") {
 
 // NMEA 部分フレーム復帰テスト
 
+// NMEA: SVID フィールドの非数字と、3 桁で 255 を超える値は拒否される。
+// パースはチェックサム検証の後に走るので、文は正しいチェックサム付きで組み立てる。
+namespace {
+std::string nmeaWithChecksum(const std::string& body) {
+    std::string s = "$" + body;
+    uint8_t x = 0;
+    for (size_t i = 1; i < s.size(); ++i) x ^= static_cast<uint8_t>(s[i]);
+    char tail[6];
+    snprintf(tail, sizeof(tail), "*%02X\r\n", x);
+    return s + tail;
+}
+} // namespace
+
+TEST_CASE("NMEA: SVID の非数字と 255 超は拒否される") {
+    const std::string payload(63, '0');
+    Frame out;
+
+    // 非数字（パースの else 分岐）
+    CHECK_FALSE(feedNmeaRaw(nmeaWithChecksum("QZQSM,1a," + payload).c_str(), out));
+    // 3 桁は 255 を超えるので引数として弾く
+    CHECK_FALSE(feedNmeaRaw(nmeaWithChecksum("QZQSM,256," + payload).c_str(), out));
+    // 対照: 同じ組み立てで 2 桁の SVID は受理される
+    CHECK(feedNmeaRaw(nmeaWithChecksum("QZQSM,55," + payload).c_str(), out));
+    CHECK(out.svid == 183);
+}
+
+// ペイロードの 16 進は大文字しか来ない前提にしない。小文字も同じ値として復号すること。
+TEST_CASE("NMEA: 小文字の 16 進も大文字と同じに解釈される") {
+    uint8_t bits[32] = {};
+    setBits(bits, 0, 8, 0x53);
+    setBits(bits, 8, 6, 43);
+    setBits(bits, 17, 4, 5);       // 津波
+    setBits(bits, 214, 6, 1);
+    setBits(bits, 226, 24, crc24qRef(bits, 226));
+
+    std::string body = "QZQSM,55,";
+    for (int i = 0; i < 31; ++i) {
+        char h[3];
+        snprintf(h, sizeof(h), "%02x", bits[i]);
+        body += h;
+    }
+    char last[2];
+    snprintf(last, sizeof(last), "%x", (bits[31] >> 4) & 0xF);
+    body += last;
+
+    Frame lower;
+    REQUIRE(feedNmeaRaw(nmeaWithChecksum(body).c_str(), lower));
+    Frame upper;
+    REQUIRE(feedNmeaRaw(makeNmeaQzqsm(55, bits).c_str(), upper));
+
+    CHECK(memcmp(lower.bits, upper.bits, sizeof(lower.bits)) == 0);
+    CHECK(lower.svid == upper.svid);
+    CHECK(upper.svid == 183);
+}
+
 TEST_CASE("UBX: SYNC2 resync on stray 0xB5") {
     uint8_t bits[32] = {0x53};
     auto pkt = makeUbxSfrbx(2, bits);
@@ -570,5 +663,90 @@ TEST_CASE("NMEA: lowercase hex payload, SVID=255, and 63/65 hex length boundarie
             if (framer.feed(static_cast<uint8_t>(c), out)) got = true;
         }
         CHECK_FALSE(got);
+    }
+}
+
+#if (AZARAC_ENABLE_MARINE)
+TEST_CASE("UBX: SFRBX sv56 pattern1 - Marine (round-trip with NMEA)") {
+    // azarashi ublox_sv56_p1: svid=2, Marine, Regular, 8 regions
+    std::vector<uint8_t> ubx_data = {
+        0xB5, 0x62, 0x02, 0x13, 0x2C, 0x00,
+        0x05, 0x02, 0x01, 0x00, 0x09, 0x40, 0x02, 0x00,
+        0xC5, 0xF1, 0xAD, 0x9A, 0x04, 0x05, 0x80, 0x11,
+        0x54, 0x8D, 0xA0, 0x60, 0x3F, 0x82, 0xD2, 0x11,
+        0x0F, 0xAA, 0x7D, 0x50, 0x28, 0x0C, 0x43, 0xC9,
+        0x10, 0x00, 0x50, 0x7D, 0x31, 0x79, 0xF0, 0x28,
+        0x73, 0x18, 0x10, 0xB2, 0x62, 0x2F
+    };
+
+    UbxFramer framer;
+    Frame frame{};
+    bool found = false;
+    for (auto b : ubx_data) {
+        if (framer.feed(b, frame)) { found = true; break; }
+    }
+    REQUIRE(found);
+    CHECK(frame.svid == 184);  // svId=2 -> PRN184
+
+    std::string nmea = makeNmeaQzqsm(frame.svid, frame.bits);
+    Message msg{};
+    REQUIRE(decodeNmea(nmea.c_str(), msg));
+    CHECK(msg.msg_type == 43);
+    CHECK(msg.payload_type == MsgPayloadType::Mt43);
+
+    const Mt43Data* mt43 = msg.getMt43();
+    REQUIRE(mt43 != nullptr);
+    CHECK(mt43->disaster_category == 14); // Marine
+}
+#endif // AZARAC_ENABLE_MARINE
+
+TEST_CASE("UBX: Mixed gnssId stream preserves QZSS") {
+    // GPS -> QZSS -> GLONASS -> QZSS の混在で非 QZSS を無視しつつ QZSS のみ取得
+    auto makeGnss = [](uint8_t gnssId, uint8_t rawSvId, const uint8_t* nav_bits) {
+        auto pkt = makeUbxSfrbx(rawSvId, nav_bits);
+        pkt[6] = gnssId;
+        uint8_t cka = 0, ckb = 0;
+        for (size_t i = 2; i < pkt.size() - 2; ++i) {
+            cka += pkt[i];
+            ckb += cka;
+        }
+        pkt[pkt.size() - 2] = cka;
+        pkt[pkt.size() - 1] = ckb;
+        return pkt;
+    };
+
+    struct TestFrame { uint8_t gnssId; bool expect; uint8_t expected_svid; };
+    const TestFrame frames[] = {
+        {0, false, 0},    // GPS
+        {2, false, 0},    // Galileo
+        {5, true, 184},   // QZSS svId=2 -> PRN184
+        {6, false, 0},    // GLONASS
+        {7, false, 0},    // 未定義 ID
+        {5, true, 185},   // QZSS svId=3 -> PRN185
+    };
+
+    UbxFramer framer;
+    uint8_t bits1[32] = {0x53, 0x2F};
+    uint8_t bits2[32] = {0x9A, 0x1E};
+
+    for (const auto& f : frames) {
+        const uint8_t* nav_bits = (f.gnssId == 5 && f.expected_svid == 185) ? bits2 : bits1;
+        uint8_t svid = (f.expected_svid > 0) ? static_cast<uint8_t>(f.expected_svid - 182) : 2;
+        auto pkt = makeGnss(f.gnssId, svid, nav_bits);
+
+        Frame out{};
+        bool found = false;
+        for (auto b : pkt) {
+            if (framer.feed(b, out)) { found = true; break; }
+        }
+
+        if (f.expect) {
+            REQUIRE(found);
+            CHECK(out.svid == f.expected_svid);
+            CHECK(out.bits[0] == nav_bits[0]);
+            CHECK(out.bits[1] == nav_bits[1]);
+        } else {
+            CHECK_FALSE(found);
+        }
     }
 }

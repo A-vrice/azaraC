@@ -14,7 +14,7 @@ jobs:
     runs-on: ubuntu-latest
     permissions:
       contents: read
-      actions: read
+      actions: read   # タグ先コミットの CI 実行結果を遡るため
     outputs:
       artifact-name: ${{ steps.archive.outputs.name }}
       subjects: ${{ steps.hash.outputs.subjects }}
@@ -33,6 +33,9 @@ jobs:
           SOURCE_SHA="$(git rev-parse HEAD)"
           echo "sha=${SOURCE_SHA}" >> "$GITHUB_OUTPUT"
 
+      # タグ先コミットの CI 成功を要求する（fail-closed）。ci.yml は tag push では
+      # 走らないため、その SHA の main push での CI 実行結果を API で遡る。
+      # 成功実行が見つからなければリリースしない（未検証コミットへのタグ打ちを防ぐ）。
       - name: Require green CI on the tagged commit
         shell: bash
         env:
@@ -73,7 +76,7 @@ jobs:
           # 本体及びその付属物
           cp -r src examples docs "$NAME/"
           # ライブラリとして配布すべきもの
-          cp README.md LICENSE library.properties "$NAME/"
+          cp README.md LICENSE library.properties platformio.ini.example "$NAME/"
           # なくたっていい
           cp keywords.txt library.json "$NAME/" 2>/dev/null || true
 

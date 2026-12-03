@@ -226,7 +226,6 @@ void Decoder::decodeNankai(const uint8_t* b, Message& out, uint32_t report_unix)
 #if (AZARAC_ENABLE_TSUNAMI)
 // Tsunami  (disaster_category == 5)到着時刻サブフィールド: nextday(1)+hour(5)+minute(6) = 12 bit
 void Decoder::decodeTsunami(const uint8_t* b, Message& out, uint32_t report_unix) {
-    (void)report_unix;  // d->event_time.unix_time 経由で間接的に使う
     Mt43Data* d = out.getMt43();
     if (!d) return;
     
@@ -238,6 +237,7 @@ void Decoder::decodeTsunami(const uint8_t* b, Message& out, uint32_t report_unix
     }
     
     tsunami->warning_code = getBits(b, 80, 4);
+    tsunami->notification_count = readNotifications(b, 53, tsunami->notification);
     tsunami->count = 0;
     for (uint8_t i = 0; i < 5; ++i) {
         uint16_t off = 84 + i * 26;
@@ -252,7 +252,9 @@ void Decoder::decodeTsunami(const uint8_t* b, Message& out, uint32_t report_unix
         e.arrival_time_raw = getBits(b, off,      12);
         e.height_code      = getBits(b, off + 12,  4);
         e.region_code      = region;
-        e.arrival_time     = resolveArrivalTime(e.arrival_time_raw, d->event_time.unix_time);
+        // 基準は decodeQzqsm が渡す sub_base（event_time が未解決なら report_unix）。
+        // event_time.unix_time を直接使うと、報告時刻の DHM が不正な電文で受信機の時計があっても到着時刻が未解決になる。
+        e.arrival_time     = resolveArrivalTime(e.arrival_time_raw, report_unix);
     }
 }
 #endif // AZARAC_ENABLE_TSUNAMI
@@ -260,7 +262,6 @@ void Decoder::decodeTsunami(const uint8_t* b, Message& out, uint32_t report_unix
 #if (AZARAC_ENABLE_NW_PAC_TSUNAMI)
 // NW Pacific Tsunami  (disaster_category == 6)
 void Decoder::decodeNwPacTsu(const uint8_t* b, Message& out, uint32_t report_unix) {
-    (void)report_unix; // Used indirectly via d->event_time.unix_time
     Mt43Data* d = out.getMt43();
     if (!d) return;
     
@@ -286,7 +287,8 @@ void Decoder::decodeNwPacTsu(const uint8_t* b, Message& out, uint32_t report_uni
         e.arrival_time_raw = getBits(b, off,      12);
         e.height_code      = getBits(b, off + 12,  9);
         e.region_code      = region;
-        e.arrival_time     = resolveArrivalTime(e.arrival_time_raw, d->event_time.unix_time);
+        // 津波と同じく、基準は decodeQzqsm が渡す sub_base（event_time 未解決時は report_unix）。
+        e.arrival_time     = resolveArrivalTime(e.arrival_time_raw, report_unix);
     }
 }
 #endif // AZARAC_ENABLE_NW_PAC_TSUNAMI
