@@ -212,13 +212,13 @@ run-lang-defaults:
 	$(MAKE) clean; [ $$s1 -eq 0 ] && [ $$s2 -eq 0 ]
 
 # Fuzz target — FUZZ_ITERATIONS をargv[1]として渡す (argv[1] > getenv > default)
-FUZZ_BIN = fuzz_decoder
+FUZZ_BIN = fuzz_decoder$(suffix $(TEST_BIN))
 FUZZ_SRCS = fuzz/fuzz_decoder.cpp
 FUZZ_OBJS = $(FUZZ_SRCS:.cpp=.o)
 FUZZ_ITERATIONS ?= 10000
 
 fuzz: $(FUZZ_BIN)
-	$(RUN_PREFIX)$(FUZZ_BIN) $(FUZZ_ITERATIONS)
+	./$(FUZZ_BIN) $(FUZZ_ITERATIONS)
 
 $(FUZZ_BIN): $(FUZZ_OBJS) $(LIB_OBJS)
 	$(CXX) $(CXXFLAGS) $(CXXFLAGS_EXTRA) $^ -o $@ $(LDFLAGS)
@@ -234,21 +234,21 @@ FUZZ_SAN_OBJS = $(addprefix $(FUZZ_SAN_TMP)/,$(notdir $(LIB_SRCS:.cpp=.o))) $(FU
 
 fuzz-sanitize:
 	$(MAKE) $(FUZZ_SAN_BIN); b=$$?; if [ $$b -ne 0 ]; then $(MAKE) clean; exit $$b; fi; \
-	$(RUN_PREFIX)$(FUZZ_SAN_BIN) $(FUZZ_ITERATIONS); t=$$?; $(MAKE) clean; exit $$t
+	./$(FUZZ_SAN_BIN) $(FUZZ_ITERATIONS); t=$$?; $(MAKE) clean; exit $$t
 
 $(FUZZ_SAN_TMP):
 	@mkdir -p $@
 
 $(FUZZ_SAN_BIN): $(FUZZ_SAN_OBJS) | $(FUZZ_SAN_TMP)
-	$(CXX) $(CXXFLAGS) $(FUZZ_SAN_FLAGS) $^ -o $@ $(LDFLAGS) $(FUZZ_SAN_FLAGS)
+	$(CXX) $(CXXFLAGS) $(CXXFLAGS_EXTRA) $(FUZZ_SAN_FLAGS) $^ -o $@ $(LDFLAGS) $(FUZZ_SAN_FLAGS)
 
 $(FUZZ_SAN_OBJS): | $(FUZZ_SAN_TMP)
 
 $(FUZZ_SAN_TMP)/fuzz_decoder.o: fuzz/fuzz_decoder.cpp
-	$(CXX) $(CXXFLAGS) $(FUZZ_SAN_FLAGS) -c $< -o $@
+	$(CXX) $(CXXFLAGS) $(CXXFLAGS_EXTRA) $(FUZZ_SAN_FLAGS) -c $< -o $@
 
 $(FUZZ_SAN_TMP)/%.o: %.cpp
-	$(CXX) $(CXXFLAGS) $(FUZZ_SAN_FLAGS) -c $< -o $@
+	$(CXX) $(CXXFLAGS) $(CXXFLAGS_EXTRA) $(FUZZ_SAN_FLAGS) -c $< -o $@
 
 # --- Coverage-guided fuzz (libFuzzer, clang 専用) ---
 # 専用 obj dir (.fuzzlf/) でサニタイザ構成を分離（.fuzzsan と同じ理由）。
@@ -264,21 +264,21 @@ fuzz-libfuzzer:
 	@command -v $(CLANGXX) >/dev/null 2>&1 || { echo "fuzz-libfuzzer: SKIP - $(CLANGXX) not found (Linux/CI target)"; exit 0; }; \
 	$(MAKE) $(FUZZ_LF_BIN); b=$$?; if [ $$b -ne 0 ]; then $(MAKE) clean; exit $$b; fi; \
 	mkdir -p fuzz/crashes; \
-	$(RUN_PREFIX)$(FUZZ_LF_BIN) -max_total_time=$(FUZZ_LF_TIME) -artifact_prefix=fuzz/crashes/ fuzz/corpus; t=$$?; $(MAKE) clean; exit $$t
+	./$(FUZZ_LF_BIN) -max_total_time=$(FUZZ_LF_TIME) -artifact_prefix=fuzz/crashes/ fuzz/corpus; t=$$?; $(MAKE) clean; exit $$t
 
 $(FUZZ_LF_TMP):
 	@mkdir -p $@
 
 $(FUZZ_LF_BIN): $(FUZZ_LF_OBJS) | $(FUZZ_LF_TMP)
-	$(CLANGXX) $(CXXFLAGS) $(FUZZ_LF_FLAGS) $^ -o $@ $(LDFLAGS) $(FUZZ_LF_FLAGS)
+	$(CLANGXX) $(CXXFLAGS) $(CXXFLAGS_EXTRA) $(FUZZ_LF_FLAGS) $^ -o $@ $(LDFLAGS) $(FUZZ_LF_FLAGS)
 
 $(FUZZ_LF_OBJS): | $(FUZZ_LF_TMP)
 
 $(FUZZ_LF_TMP)/fuzz_libfuzzer.o: fuzz/fuzz_libfuzzer.cpp
-	$(CLANGXX) $(CXXFLAGS) $(FUZZ_LF_FLAGS) -c $< -o $@
+	$(CLANGXX) $(CXXFLAGS) $(CXXFLAGS_EXTRA) $(FUZZ_LF_FLAGS) -c $< -o $@
 
 $(FUZZ_LF_TMP)/%.o: %.cpp
-	$(CLANGXX) $(CXXFLAGS) $(FUZZ_LF_FLAGS) -c $< -o $@
+	$(CLANGXX) $(CXXFLAGS) $(CXXFLAGS_EXTRA) $(FUZZ_LF_FLAGS) -c $< -o $@
 
 # Decode-to-JSON CLI tool (for azarashi comparison)
 DECODE_BIN = decode_to_json
@@ -580,12 +580,12 @@ config-policies:
 	@set -e; for svid in 0 1 2; do for padding in 0 1; do \
 		$(CXX) -std=c++17 -Wall -Wextra -Werror -I../src \
 			-DAZARAC_NMEA_STRICT_SVID=$$svid -DAZARAC_NMEA_REJECT_NONZERO_PADDING=$$padding \
-			tools/nmea_policy_probe.cpp ../src/framer/NmeaFramer.cpp -o nmea_policy_probe; \
+			tools/nmea_policy_probe.cpp ../src/framer/NmeaFramer.cpp -o nmea_policy_probe $(LDFLAGS); \
 		./nmea_policy_probe; \
 	done; done; $(RM) nmea_policy_probe nmea_policy_probe.exe
 	@set -e; for flags in "" "-DAZARAC_ENABLE_DEDUP=0 -DAZARAC_DEDUP_SLOTS=0 -DAZARAC_DEDUP_WAYS=0"; do \
 		$(CXX) -std=c++17 -Wall -Wextra -Werror -O1 -I../src -DARDUINO=0 $$flags \
-			tools/dedup_policy_probe.cpp $(LIB_SRCS) -o dedup_policy_probe; \
+			tools/dedup_policy_probe.cpp $(LIB_SRCS) -o dedup_policy_probe $(LDFLAGS); \
 		./dedup_policy_probe; \
 	done; $(RM) dedup_policy_probe dedup_policy_probe.exe
 	@set -e; for arduino in 0 1; do for macros in 0 1; do \
@@ -604,7 +604,7 @@ config-policies:
 utf8-trim:
 	@set -e; for flags in "" "-D__AVR__ -DAZARAC_AVR_STUB" "-D__AVR__ -DAZARAC_AVR_STUB -DFLASHEND=0xFFFF"; do \
 		$(CXX) -std=c++17 -Wall -Wextra -Werror -O1 -Istub -I../src \
-			-DAZARAC_FLASH_BUF_SIZE=64 $$flags tools/utf8_trim_probe.cpp -o utf8_trim_probe; \
+			-DAZARAC_FLASH_BUF_SIZE=64 $$flags tools/utf8_trim_probe.cpp -o utf8_trim_probe $(LDFLAGS); \
 		./utf8_trim_probe; \
 	done; $(RM) utf8_trim_probe utf8_trim_probe.exe
 	@if $(CXX) -std=c++17 -I../src -DAZARAC_FLASH_BUF_SIZE=63 -c tools/utf8_trim_probe.cpp -o utf8_trim_probe.o 2>utf8_trim_error.log; then \
