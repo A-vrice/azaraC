@@ -79,8 +79,8 @@ MT=44のルートは `crc24` までで、Aフィールド・拡張部・`sd_sdmt
 `AZARAC_LANG_JA=0` の構成では表ごと無いので `null` になる（生コードの `info_code` は残る）。
 
 津波の到着時刻は `arrival_time_raw`（12bit: day_offset 1 + hour 5 + min 6）だけを残す。
-`arrival_time` は解決できたときだけオブジェクトとなり、できないときは `null` となる。
-解決できなかった理由は `arrival_status` に出る（解決時の出力はなし）。
+`arrival_time` は通常コードではオブジェクトとなり、基準時刻が2000-01-01未満で年月日を解決できないときは `month` / `day` が0・`unix` が `null` になる。
+センチネルや不正コードでは `null` となり、その理由は `arrival_status` に出る（解決時の出力はなし）。
 
 | 失敗理由(上から判定) | `arrival_status` | `arrival_time` |
 |---|---|---|

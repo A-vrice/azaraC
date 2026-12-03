@@ -121,7 +121,7 @@ bool NmeaFramer::parse(Frame& out) {
     if ((hex_count & 1) && byte_idx < 32) {
         out.bits[byte_idx++] = nibble << 4;
     }
-    // 64 hex 文字（32 バイト）: bit 252-255 をマスクする。bit 250-251 は仕様上 0 が保証される。
+    // 64 hex 文字（32 バイト）: bit 250-255 をマスクする。bit 250-251 は仕様上 0 が保証される。
     // 非 0 を拒否するかは AZARAC_NMEA_REJECT_NONZERO_PADDING（既定 0 = マスクして受理）。
     if (hex_count >= 63) {
 #if AZARAC_NMEA_REJECT_NONZERO_PADDING

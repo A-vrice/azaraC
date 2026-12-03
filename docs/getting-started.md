@@ -117,8 +117,10 @@ void processMessage(const azaraC::Message& msg) {
         const azaraC::Mt43Data* mt43 = msg.getMt43();
         // EEW 無効ビルド（AVR プリセットの既定）では dc=1 の電文は復号されず feed() が false を返すので、ここには来ない。
         if (mt43 && mt43->disaster_category == 1) {
+#if (AZARAC_ENABLE_EEW)
             // EEW処理（handleEEW は EewData を触るなら #if (AZARAC_ENABLE_EEW) で囲む）
             handleEEW(*mt43);
+#endif
         }
     }
 }

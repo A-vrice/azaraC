@@ -19,7 +19,12 @@ if (parser.getNankaiProgress(key, progress)) {
 #endif
 ```
 
-キーには正規化前の報告時刻と、発表・取消および実警報・訓練を区別するための `information_type`、`report_classification` を指定します。取得するのは進捗のコピーで、キーが無ければ `false` を返して出力を変更しません。完成した本文は、`feed()` が返した `Message` の `getMt43()->getNankai()` で参照します。本文ポインタの寿命については [API リファレンス](api-reference.md#南海トラフのページ集約)を参照してください。
+キーには正規化前の報告時刻と、発表・取消および実警報・訓練を区別するための `information_type`、`report_classification` を指定します。
+未完成ページは `feed()` が出力しないため、受信途中のキーは通常の `Parser` 出力からは作れません。
+進捗を追う側が送信予定の事象を既知として持つか、独自にフレームを復号してキーを作る用途です。
+取得するのは進捗のコピーで、キーが無ければ `false` を返して出力を変更しません。
+完成した本文は、`feed()` が返した `Message` の `getMt43()->getNankai()` で参照します。
+本文ポインタの寿命については [API リファレンス](api-reference.md#南海トラフのページ集約)を参照してください。
 
 ## 無効にしたカテゴリの公開型・アクセサ
 

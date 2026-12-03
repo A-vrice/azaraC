@@ -433,19 +433,36 @@ def invalidate_test_binary() -> None:
         (TEST_DIR / name).unlink(missing_ok=True)
 
 
+def spawn_and_wait(args, timeout, **kwargs):
+    """Popen 直後の中断でも子プロセスを残さずに wait する。"""
+    proc = None
+    try:
+        proc = subprocess.Popen(args, **kwargs)
+        return wait_for_process(proc, timeout)
+    except BaseException:
+        if proc is not None and proc.poll() is None:
+            if os.name == "nt":
+                subprocess.run(["taskkill", "/F", "/T", "/PID", str(proc.pid)],
+                               stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, check=False)
+            else:
+                try:
+                    os.killpg(proc.pid, signal.SIGKILL)
+                except ProcessLookupError:
+                    pass
+        raise
+
+
 def build(timeout, static_link):
     # MinGW の動的リンクは 0xC0000139 (ENTRYPOINT_NOT_FOUND) で起動しないことがある。
     # test/Makefile の STATIC=1 がその既定の回避策。
     link_args = ["STATIC=1"] if static_link else []
-    proc = subprocess.Popen(["make", "-C", "test", "AZARAC_LOCK_HELD=1", *link_args, "all"],
-                            cwd=ROOT, **PROCESS_OPTIONS)
-    return wait_for_process(proc, timeout)
+    return spawn_and_wait(["make", "-C", "test", "AZARAC_LOCK_HELD=1", *link_args, "all"],
+                          timeout, cwd=ROOT, **PROCESS_OPTIONS)
 
 
 def run_tests(timeout):
     binary = find_test_binary()
-    proc = subprocess.Popen(["./run_tests"], executable=binary, cwd=TEST_DIR, **PROCESS_OPTIONS)
-    return wait_for_process(proc, timeout)
+    return spawn_and_wait(["./run_tests"], timeout, executable=binary, cwd=TEST_DIR, **PROCESS_OPTIONS)
 
 
 def suite_ran(output: str) -> bool:
@@ -637,8 +654,12 @@ def run_mutations(args, static_link):
 
     def restore():
         if current["path"] is not None and current["original"] is not None:
-            write_text(current["path"], current["original"])
-            backup_path(current["path"]).unlink(missing_ok=True)
+            path = current["path"]
+            write_text(path, current["original"])
+            backup_path(path).unlink(missing_ok=True)
+            # 秒精度のタイムスタンプでは復元時刻が前回ビルドと同じ秒になり、
+            # 変異済みオブジェクトが再利用されることがある。
+            invalidate_object(path.relative_to(ROOT).as_posix())
             current["path"] = None
             current["original"] = None
 
