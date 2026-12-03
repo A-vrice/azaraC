@@ -277,7 +277,7 @@ TEST_CASE("JSON DCX main ellipse fields") {
     mt44->mt44_decoded.main_ellipse.lon_microdeg = 139600000;  // 139.6°
     mt44->mt44_decoded.main_ellipse.semi_major_m = 100000;  // 100 km
     mt44->mt44_decoded.main_ellipse.semi_minor_m = 50000;   // 50 km
-    mt44->mt44_decoded.main_ellipse.azimuth_decideg = 4500000;    // 45°
+    mt44->mt44_decoded.main_ellipse.azimuth_microdeg = 45000000;    // 45°
 
     StringPrint sp;
     internal::JsonSerializer::serialize(m, sp);
@@ -310,7 +310,7 @@ TEST_CASE("JSON DCX additional area fields") {
     mt44->mt44_decoded.additional_area.ellipse.lon_microdeg = 140000000; // 140.0°
     mt44->mt44_decoded.additional_area.ellipse.semi_major_m = 10933;     // 10.933 km
     mt44->mt44_decoded.additional_area.ellipse.semi_minor_m = 5979;      // 5.979 km
-    mt44->mt44_decoded.additional_area.ellipse.azimuth_decideg = 4500000;
+    mt44->mt44_decoded.additional_area.ellipse.azimuth_microdeg = 45000000;
 
     StringPrint sp;
     internal::JsonSerializer::serialize(m, sp);

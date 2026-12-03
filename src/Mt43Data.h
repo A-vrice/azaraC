@@ -527,13 +527,58 @@ private:
         active_type = ActiveType::None;  // payload 型はすべて trivially destructible なので破棄は不要
     }
 
-    // コピー元と先は同じ型で、storage_ は両辺とも storage_size_ バイトの固定配列。
+    template<typename T>
+    void constructCopyFrom(const Mt43Data& other) {
+        // payload は trivially copyable なので、先に lifetime を始めてからバイトを複製する。
+        new (storage_) T();
+        memcpy(storage_, other.storage_, sizeof(T));
+    }
+
+    // active_type に対応する concrete payload を copy-construct し、C++17 でもコピー先の lifetime を開始する。
     void copyFrom(const Mt43Data& other) {
-        memcpy(storage_, other.storage_, storage_size_);  // payload 型はすべて trivially copyable  // nosemgrep
+        switch (active_type) {
+#if AZARAC_ENABLE_EEW
+            case ActiveType::Eew: constructCopyFrom<EewData>(other); break;
+#endif
+#if AZARAC_ENABLE_HYPOCENTER
+            case ActiveType::Hypocenter: constructCopyFrom<HypocenterData>(other); break;
+#endif
+#if AZARAC_ENABLE_SEISMIC
+            case ActiveType::Seismic: constructCopyFrom<SeismicData>(other); break;
+#endif
+#if AZARAC_ENABLE_NANKAI
+            case ActiveType::Nankai: constructCopyFrom<NankaiData>(other); break;
+#endif
+#if AZARAC_ENABLE_TSUNAMI
+            case ActiveType::Tsunami: constructCopyFrom<TsunamiData>(other); break;
+#endif
+#if AZARAC_ENABLE_NW_PAC_TSUNAMI
+            case ActiveType::NwPacTsunami: constructCopyFrom<NwPacTsunamiData>(other); break;
+#endif
+#if AZARAC_ENABLE_VOLCANO
+            case ActiveType::Volcano: constructCopyFrom<VolcanoData>(other); break;
+#endif
+#if AZARAC_ENABLE_ASH_FALL
+            case ActiveType::AshFall: constructCopyFrom<AshFallData>(other); break;
+#endif
+#if AZARAC_ENABLE_WEATHER
+            case ActiveType::Weather: constructCopyFrom<WeatherData>(other); break;
+#endif
+#if AZARAC_ENABLE_FLOOD
+            case ActiveType::Flood: constructCopyFrom<FloodData>(other); break;
+#endif
+#if AZARAC_ENABLE_TYPHOON
+            case ActiveType::Typhoon: constructCopyFrom<TyphoonData>(other); break;
+#endif
+#if AZARAC_ENABLE_MARINE
+            case ActiveType::Marine: constructCopyFrom<MarineData>(other); break;
+#endif
+            default: break;
+        }
     }
 
     void moveFrom(Mt43Data& other) {
-        memcpy(storage_, other.storage_, storage_size_);  // trivial なのでムーブはコピーと同じ  // nosemgrep
+        copyFrom(other);  // trivial なのでムーブはコピーと同じ
         other.active_type = ActiveType::None;
     }
 };
