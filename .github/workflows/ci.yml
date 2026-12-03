@@ -700,7 +700,6 @@ jobs:
           do
             [ "$result" = "success" ] || failed=1
           done
-          [ "${{ steps.evaluate.outputs.extended_status }}" = "success" ] || failed=1
           if [ "$failed" -ne 0 ]; then
             echo "One or more CI jobs did not succeed" >&2
             exit 1

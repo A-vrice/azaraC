@@ -1033,7 +1033,7 @@ static void test_decode_serialize(FuzzStats& stats, std::mt19937& rng, int itera
 
 #if AZARAC_ENABLE_NANKAI
 static bool feed_fixed_nankai_page(Parser& parser, Message& msg, uint8_t page,
-                                   uint8_t text_seed, uint32_t now_ms) {
+                                   uint8_t total_pages, uint8_t text_seed, uint32_t now_ms) {
     uint8_t bits[32] = {};
     setBits(bits, 0, 8, 0x53);
     setBits(bits, 8, 6, 43);
@@ -1050,7 +1050,7 @@ static bool feed_fixed_nankai_page(Parser& parser, Message& msg, uint8_t page,
                 static_cast<uint32_t>(text_seed));
     }
     setBits(bits, 201, 6, page);
-    setBits(bits, 207, 6, 3);
+    setBits(bits, 207, 6, total_pages);
     setBits(bits, 214, 6, 1);
     setBits(bits, 226, 24, crc24qRef(bits, 226));
     const std::string nmea = makeNmeaQzqsm(58, bits);
@@ -1070,11 +1070,12 @@ static void test_parser_stateful(FuzzStats& stats, std::mt19937& rng, int iterat
 
     // 乱数系列に依存しない固定キーの複数ページ系列（順序入れ替え・重複付き）。
     // 最終ページで完成通知が出なければ、集約状態機械か入力生成が壊れている。
+    constexpr uint8_t fixed_total = AZARAC_NANKAI_MAX_PAGES >= 3 ? 3 : AZARAC_NANKAI_MAX_PAGES;
     bool fixed_emitted = false;
-    if (feed_fixed_nankai_page(parser, msg, 2, 'B', 1000)) fixed_emitted = true;
-    if (feed_fixed_nankai_page(parser, msg, 1, 'A', 1001)) fixed_emitted = true;
-    if (feed_fixed_nankai_page(parser, msg, 2, 'B', 1002)) fixed_emitted = true;
-    if (feed_fixed_nankai_page(parser, msg, 3, 'C', 1003)) fixed_emitted = true;
+    if (fixed_total >= 3 && feed_fixed_nankai_page(parser, msg, 2, fixed_total, 'B', 1000)) fixed_emitted = true;
+    if (feed_fixed_nankai_page(parser, msg, 1, fixed_total, 'A', 1001)) fixed_emitted = true;
+    if (fixed_total >= 3 && feed_fixed_nankai_page(parser, msg, 2, fixed_total, 'B', 1002)) fixed_emitted = true;
+    if (fixed_total >= 2 && feed_fixed_nankai_page(parser, msg, fixed_total, fixed_total, 'C', 1003)) fixed_emitted = true;
     if (!fixed_emitted || !msg.valid || !msg.getMt43() || !msg.getMt43()->getNankai() ||
         !msg.getMt43()->getNankai()->is_aggregated) {
         stats.log_warning("test_parser_stateful_fixed_sequence", 0);
