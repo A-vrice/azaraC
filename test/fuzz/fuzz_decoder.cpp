@@ -1293,7 +1293,8 @@ int main(int argc, char* argv[]) {
     mem_tracker.checkpoint();
     test_boundary_values(stats, rng);
     mem_tracker.checkpoint();
-    test_corrupted_frames(stats, rng, iterations);
+    // 先頭2回はプリアンブルとCRC被覆域を決定的に壊すので、1回だけの短縮実行でも両方の拒否経路を観測する。
+    test_corrupted_frames(stats, rng, iterations < 2 ? 2 : iterations);
     mem_tracker.checkpoint();
     test_corrupted_nmea(stats, rng, iterations / 2);
     mem_tracker.checkpoint();

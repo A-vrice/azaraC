@@ -186,7 +186,8 @@ def shadow_line(line: str, state: str):
                 continue
             i += 1
         elif state == "block":
-            out[i] = " "
+            if out[i] not in "\r\n":
+                out[i] = " "
             if ch == "*" and i + 1 < n and line[i + 1] == "/":
                 out[i + 1] = " "
                 state = "normal"
@@ -194,10 +195,12 @@ def shadow_line(line: str, state: str):
                 continue
             i += 1
         else:  # string / char
-            out[i] = " "
+            if out[i] not in "\r\n":
+                out[i] = " "
             if ch == "\\":
                 if i + 1 < n:
-                    out[i + 1] = " "
+                    if out[i + 1] not in "\r\n":
+                        out[i + 1] = " "
                     i += 2
                     continue
                 i += 1
@@ -281,9 +284,15 @@ def compute_sites(text: str):
     lines = text.splitlines(keepends=True)
     shadow_lines = mask_non_code_regions(shadow_text(text)).splitlines(keepends=True)
     sites = []
+    in_preprocessor = False
     for idx, line in enumerate(lines):
         shadow = shadow_lines[idx] if idx < len(shadow_lines) else line
+        continued = line.rstrip("\r\n").endswith("\\")
+        if in_preprocessor:
+            in_preprocessor = continued
+            continue
         if line.lstrip().startswith("#"):
+            in_preprocessor = continued
             continue  # プリプロセッサ行（#include / #if / #define）は対象外
         for m in COMBINED.finditer(shadow):
             group = m.lastgroup
@@ -302,6 +311,23 @@ def compute_sites(text: str):
                 }
             )
     return lines, sites
+
+
+LOCK_PID_NAME = "pid"
+
+
+def create_lock(lock: Path) -> None:
+    """診断用の所有者 PID を添えてロックを作る。"""
+    lock.mkdir()
+    try:
+        (lock / LOCK_PID_NAME).write_text(f"{os.getpid()}\n", encoding="ascii")
+    except BaseException:
+        (lock / LOCK_PID_NAME).unlink(missing_ok=True)
+        try:
+            lock.rmdir()
+        except OSError:
+            pass
+        raise
 
 
 BACKUP_SUFFIX = ".mutation_backup"
@@ -327,8 +353,15 @@ def read_text(path: Path) -> str:
 
 
 def write_text(path: Path, text: str) -> None:
-    with open(path, "w", encoding="utf-8", newline="") as f:
-        f.write(text)
+    """同じディレクトリで書き切ってから置き換え、不完全な本文を公開しない。"""
+    tmp = path.with_name(path.name + ".mutation_tmp")
+    try:
+        with open(tmp, "w", encoding="utf-8", newline="") as f:
+            f.write(text)
+        os.replace(tmp, path)
+    except BaseException:
+        tmp.unlink(missing_ok=True)
+        raise
 
 
 def apply_site(lines, site):
@@ -392,6 +425,12 @@ def invalidate_object(rel: str) -> None:
     obj = object_path_for(rel)
     if obj.exists():
         obj.unlink()
+
+
+def invalidate_test_binary() -> None:
+    """中断した変異のリンク結果が残らないようにする。"""
+    for name in ("run_tests", "run_tests.exe"):
+        (TEST_DIR / name).unlink(missing_ok=True)
 
 
 def build(timeout, static_link):
@@ -479,10 +518,17 @@ def main() -> int:
     # POSIX ではロック作成から削除用 finally を持つ try へ入るまで中断シグナルの配達を遅らせる。
     blocked_mask = block_interrupt_signals()
     try:
-        lock.mkdir()
+        create_lock(lock)
     except FileExistsError:
         restore_interrupt_signals(blocked_mask)
-        print(f"{lock} exists: a build is running or a stale lock remains.", file=sys.stderr)
+        print(
+            f"{lock} exists: a build is running, or its owner exited before cleanup.\n"
+            f"  The pid file may name the owner: cat {lock / LOCK_PID_NAME}\n"
+            "  Wait for the build to finish. If no make or mutation_test process is running, "
+            f"remove it with: rm -rf {lock}\n"
+            "  Rerun this command afterward; stale mutation backups are restored before testing.",
+            file=sys.stderr,
+        )
         return 2
     except BaseException:
         restore_interrupt_signals(blocked_mask)
@@ -491,6 +537,7 @@ def main() -> int:
         restore_interrupt_signals(blocked_mask)
         return run_mutations(args, static_link)
     finally:
+        (lock / LOCK_PID_NAME).unlink(missing_ok=True)
         lock.rmdir()
 
 
@@ -604,6 +651,7 @@ def run_mutations(args, static_link):
             write_text(backup_path(path), original)
             write_text(path, apply_site(corpora[rel]["lines"], site))
             build_sec, test_sec = 0.0, 0.0
+            completed = False
             try:
                 invalidate_object(rel)
                 rc, build_out, build_sec = build(args.build_timeout, static_link)
@@ -635,10 +683,15 @@ def run_mutations(args, static_link):
                             detail = (detail + [exit_note(rc)])[-4:]
                         else:
                             status = "survived"
+                completed = True
             finally:
                 write_text(path, original)
                 backup_path(path).unlink(missing_ok=True)
                 current["path"], current["original"] = None, None
+                if not completed:
+                    # 変異済みオブジェクトやテストバイナリだけが残ると、後の手動実行が変異コードを走らせる。
+                    invalidate_object(rel)
+                    invalidate_test_binary()
 
             entry = {
                 "file": rel,
@@ -716,7 +769,11 @@ def run_mutations(args, static_link):
         for r in results:
             if r["status"] == "no_code_change":
                 print(f"  {r['file']}:{r['line']}  {r['from']!r} -> {r['to']!r}   {r['context']}")
-    print(f"\nreport: {out_path.relative_to(ROOT)}")
+    try:
+        report_display = out_path.relative_to(ROOT)
+    except ValueError:
+        report_display = out_path
+    print(f"\nreport: {report_display}")
 
     # 最後に元のソースで作り直し、緑に戻ったことを確認する。
     print("\nrestore check: rebuilding with the original source ...")

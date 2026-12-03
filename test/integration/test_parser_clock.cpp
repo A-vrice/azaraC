@@ -280,6 +280,8 @@ TEST_CASE("Parser clock: updateClock() observes a generation change without any 
 
     g_fake_millis = (1ULL << 32) + 0x100;       // 世代 1（フレームは 1 バイトも与えない）
     parser.updateClock();
+    // 次の受信より先に wrapper が世代 1 を観測したことを固定する（履歴の破棄本体は direct observe の回帰で検証済み）。
+    CHECK(ParserTestHook::lastNowMs(parser) == g_fake_millis);
 
     // 履歴が捨てられたので同じ情報が再通知される（捨てなければ窓内なので抑止される）。
     CHECK(feedAt(parser, event, out, 42, g_fake_millis));
@@ -298,6 +300,8 @@ TEST_CASE("Parser clock: updateClock() rounds a 1 ms rollback and keeps suppress
 
     g_fake_millis = 99999;                      // 受信順序の揺らぎ程度の逆行
     parser.updateClock();
+    // 次の受信より先に wrapper が後退を丸めたことを固定する。
+    CHECK(ParserTestHook::lastNowMs(parser) == 100000);
     CHECK_FALSE(feedAt(parser, event, out, 42, 100001));   // 窓内 → 抑止
 
     // 丸めで時計が凍らないこと: 窓を超えれば再通知される。

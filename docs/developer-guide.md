@@ -180,7 +180,7 @@ python scripts/gen/gen_definitions.py --out-dir src/definition
 
 生成ヘッダには `// Specs: IS-QZSS-DCR-017 / IS-QZSS-DCX-004 Rev.004 / EWSS CAMF Issue 1.2` が入る（`scripts/gen/gen_definitions.py` の `SPEC_BASELINE`）。仕様を改訂したらここを更新すること。azarashiの版だけでは「どの仕様に追随した更新か」が `git diff` から読めないためである。
 
-自動更新PRは、作成前に `make -C test run` と `make -C test bench` を実行する（`.github/workflows/update-definitions.yml`）。既定の `GITHUB_TOKEN` で作ったPRは `push` でCIが起動せず、`pull_request` も承認待ちで止まるため、ゲートはPR作成前に置いている。
+自動更新PRは、作成前に `make -C test run` と `make -C test bench` を実行する（`.github/workflows/update-definitions.yml`）。既定の `GITHUB_TOKEN` で作ったPRは `push` でCIが起動せず、`pull_request` も承認待ちで止まるため、ゲートはPR作成前に置いている。ラベル出力が変わる更新はこのゲートで止まり、互換性を人が判断して `labels.golden` を更新する設計である。
 
 ### 手書きの定義ヘッダ（`src/definition/manual/`）
 

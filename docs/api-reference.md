@@ -304,7 +304,7 @@ if (s) {
 | `is_aggregated` | `bool` | ページ集約が完了したかどうか |
 | `truncated` | `bool` | ページ数上限で本文が打ち切られたかどうか |
 
-`aggregated_text_ptr` はParser内部のバッファを指すポインタで、所有権はありません。有効なのは `feed()` が `true` を返した直後から、次に `feed()` か `reset()` を呼ぶまでです。内容はバッファの再利用で上書きされます。`Message` をコピーしてもポインタが複製されるだけで、実体は移りません。残したい場合は、その場でコピーするか `toJson()` で出してください。本文はプロトコルの生バイトで、UTF-8の妥当性は `toJson()` の `text_utf8` 出力でのみ保証されます（不正な並びはU+FFFDに置換）。
+`aggregated_text_ptr` はParser内部のバッファを指すポインタで、所有権はありません。有効なのは `feed()` が `true` を返した直後から、次に `feed()` か `reset()` を呼ぶまで、または `updateClock()` が時計の世代変更・大きな後退を検出して集約状態を破棄するまでです。内容はバッファの再利用で上書きされます。`Message` をコピーしてもポインタが複製されるだけで、実体は移りません。残したい場合は、その場でコピーするか `toJson()` で出してください。本文はプロトコルの生バイトで、UTF-8の妥当性は `toJson()` の `text_utf8` 出力でのみ保証されます（不正な並びはU+FFFDに置換）。
 
 ```cpp
 if (parser.feed(b, msg)) {
@@ -575,8 +575,8 @@ size_t toJson(const Message& msg, char* buf, size_t len, size_t* required = null
 `Message` をJSON形式で `out`（Serial、WiFiClient等）へ書き出します。JSONの形式そのものは [JSON出力仕様](json-formats.md) を参照してください。
 
 バッファ版は `Print` を持たない呼び出し側（`String`、固定バッファ、独自の送信キュー）向けです。
-`len > 0` なら必ずNUL終端し、入り切らない分は捨てます。バッファの外へは書きません。
-戻り値は書き込んだバイト数（NULを除く）で、`buf[戻り値] == '\0'` が成り立ちます。
+`buf != nullptr` かつ `len > 0` なら必ずNUL終端し、入り切らない分は捨てます。バッファの外へは書きません。
+戻り値は書き込んだバイト数（NULを除く）で、`buf != nullptr` かつ `len > 0` のとき `buf[戻り値] == '\0'` が成り立ちます。
 `required` を渡すと、完全なJSONの長さ（NULを除く）が入ります。`required > 戻り値` なら切り詰められています（ちょうど収まった場合は等しくなります）。
 `buf == nullptr` または `len == 0` でも `required` は埋まるので、長さだけを測れます。必要なバッファは `required + 1` バイトです。
 
