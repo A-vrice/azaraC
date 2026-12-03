@@ -724,6 +724,11 @@ def run_mutations(args, static_link):
         return 2
     finally:
         restore()
+        # ループ後のレポート出力や restore check へ進む前に中断されても、
+        # 最後に成功した変異のオブジェクト・テストバイナリが残らないようにする。
+        for rel in corpora:
+            invalidate_object(rel)
+        invalidate_test_binary()
 
     killed = sum(1 for r in results if r["status"] == "killed")
     survived = sum(1 for r in results if r["status"] == "survived")
