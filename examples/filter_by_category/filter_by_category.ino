@@ -67,13 +67,22 @@ const __FlashStringHelper* getCategoryLabel(uint8_t category) {
 
 // 数量コードのセンチネル/境界を考慮して表示する（docs/json-formats.md の「ラベルの言語選択」の数量ラベル表参照）。
 // 生コードに単位を付けて出すと 511km / 12.7 のような誤表示になるため、ここで吸収する。
-void printMagnitude(uint16_t mag) {
-    if (mag == 127) { Serial.print(F("不明")); return; }
-    if (mag == 126) { Serial.print(F("不明(8.0より大きい)")); return; }
+void printMagnitudeValue(uint16_t mag) {
     if (mag == 101) { Serial.print(F("10.0より大きい")); return; }
     Serial.print(mag / 10);
     Serial.print('.');
     Serial.print(mag % 10);
+}
+
+void printEewMagnitude(uint16_t mag) {
+    if (mag == 127) { Serial.print(F("不明")); return; }
+    printMagnitudeValue(mag);
+}
+
+void printHypocenterMagnitude(uint16_t mag) {
+    if (mag == 127) { Serial.print(F("不明")); return; }
+    if (mag == 126) { Serial.print(F("不明(8.0より大きい)")); return; }
+    printMagnitudeValue(mag);
 }
 
 void printDepth(uint16_t depth) {
@@ -113,7 +122,7 @@ void printMt43Details(const azaraC::Message& msg) {
             Serial.print(F("  震源: "));
             Serial.print(eew->epicenter);
             Serial.print(F(" マグニチュード: "));
-            printMagnitude(eew->magnitude);
+            printEewMagnitude(eew->magnitude);
             Serial.print(F(" 深さ: "));
             printDepth(eew->depth);
             Serial.println();
@@ -127,7 +136,7 @@ void printMt43Details(const azaraC::Message& msg) {
             Serial.print(F("  震源: "));
             Serial.print(hypo->epicenter);
             Serial.print(F(" マグニチュード: "));
-            printMagnitude(hypo->magnitude);
+            printHypocenterMagnitude(hypo->magnitude);
             Serial.println();
             break;
         }

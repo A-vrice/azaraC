@@ -41,7 +41,7 @@ azaraC/
 │   ├── azaraC_config.h       # 軽量設定マクロヘッダ（定義ファイルからも参照）
 │   ├── Message.h             # メッセージ構造体
 │   ├── Mt43Data.h            # MT=43 タグ付き共用体
-│   ├── Mt44Data.h            # MT=44 データ構造体（B4配列含む）
+│   ├── Mt44Data.h            # MT=44 データ構造体（B4有無フラグ含む）
 │   ├── Parser.h / Parser.cpp # パーサー（postDecode で重複除去を一元化）
 │   ├── decoder/              # デコーダ実装
 │   ├── framer/               # フレーマー実装
@@ -245,7 +245,7 @@ AVRツールチェーン（avr-gcc）はC++の標準ライブラリを一切含�
 - **AVRプリセット**（`src/azaraC_config.h`）: 有効カテゴリはボードによらずSEISMIC/TSUNAMIのみで、DCX/CAMFはオプトイン（`AZARAC_AVR_LARGE_FLASH=1` / `AZARAC_ENABLE_DCX_CAMF=1`。他10カテゴリは無効）。
   `AZARAC_DEDUP_SLOTS=64`（`AZARAC_DEDUP_WAYS=8`、512B）、`AZARAC_NANKAI_MAX_PAGES=4`、`AZARAC_NANKAI_BUFFERS=1`。
   `arduino-compile-required`（`.github/workflows/ci.yml`）はAVRをUnoとMega 2560の2台で見る — Unoは`basic_ubx` / `basic_nmea` / `basic_uno`の3つ、MegaはWiFi/RTOSを除く全exampleを既定カテゴリ（DCX/CAMF無効）でコンパイル/検証する。
-  DCX/CAMF入りのfar-Flash構成は`make -C test bench`（`test/bench/avr/autoresearch.sh` stage 5）がArduinoの実レシピ（`-flto`）でリンクしてゲートする。SRAMの実測は892Bである。switch戦略のリテラルは、LTOで `.data` に落ちないよう名前空間スコープに置いている。
+  DCX/CAMF入りのfar-Flash構成は`make -C test bench`（`test/bench/avr/autoresearch.sh` stage 5）がArduinoの実レシピ（`-flto`）でリンクしてゲートする。SRAMの実測は858Bである。switch戦略のリテラルは、LTOで `.data` に落ちないよう名前空間スコープに置いている。
   LTO無しのMegaリンクは廃止した: 非LTO画像は約150KBで16bit関数ポインタの届く128KiBを超え、binutils 2.43ではリンクエラーになるためである（旧binutilsは警告で壊れたELFを通していた）。
 - **64 KiBを超えるFlashを持つAVR**: 定義テーブルは64 KiBを超えて配置されるため、`AZARAC_PGM_READ_*` / `AZARAC_STRCPY_P`（16 bitのPROGMEMポインタ）では範囲外になる。
   このとき定義テーブル自身は `internal/FlashString.h` がfar参照へ切り替わる。

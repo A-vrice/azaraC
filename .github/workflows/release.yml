@@ -76,7 +76,7 @@ jobs:
           # 本体及びその付属物
           cp -r src examples docs "$NAME/"
           # ライブラリとして配布すべきもの
-          cp README.md LICENSE library.properties "$NAME/"
+          cp README.md LICENSE library.properties platformio.ini.example "$NAME/"
           # なくたっていい
           cp keywords.txt library.json "$NAME/" 2>/dev/null || true
 
