@@ -529,9 +529,8 @@ private:
 
     template<typename T>
     void constructCopyFrom(const Mt43Data& other) {
-        // payload は trivially copyable なので、先に lifetime を始めてからバイトを複製する。
-        new (storage_) T();
-        memcpy(storage_, other.storage_, sizeof(T));
+        const T* src = other.get<T>();
+        new (storage_) T(src ? *src : T());
     }
 
     // active_type に対応する concrete payload を copy-construct し、C++17 でもコピー先の lifetime を開始する。
