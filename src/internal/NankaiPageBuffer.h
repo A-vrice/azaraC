@@ -100,12 +100,13 @@ struct NankaiPageBuffer {
     NankaiPageKey key;                  // 7B
     uint64_t received_bitmap = 0;       // 8B — bit (page_num-1) が受信済みの印
     uint32_t last_update_ms = 0;        // 4B — TIMEOUT_MS=60s なので 32 bit 差分比較で十分（49.7 日でラップ）
+    uint32_t generation = 0;            // 4B — clearAll のたびに進む再利用世代。bulk feed の借用検証専用
     uint8_t total_pages = 0;            // 1B — 実効ページ数（MAX_PAGES で頭打ち）
     uint8_t original_total_pages = 0;   // 1B — 電文が示す元のページ数
     uint8_t received_count = 0;         // 1B — 受信したページ数
     bool truncated : 1;                 // 1b — total_pages > MAX_PAGES のとき true
     bool compacted : 1;                 // 1b — compactText() がページを詰めた後 true（getTextLength の読み方を切り替える）
-    // aggregated_text はオフセット 24 (host) / 23 (AVR) — char の境界は 1 なのでその前にパディングが無い
+    // aggregated_text はオフセット 28 (host) / 27 (AVR) — char の境界は 1 なのでその前にパディングが無い
     char aggregated_text[MAX_PAGES * TEXT_PER_PAGE + 1];
 
     NankaiPageBuffer() : aggregated_text{} {
@@ -229,6 +230,9 @@ struct NankaiPageBuffer {
     }
 
     void clearAll() {
+        // 0 は「借用世代を取得できなかった」側の番兵なので、一周したときも 0 を避ける。
+        ++generation;
+        if (generation == 0) generation = 1;
         key.clear();
         total_pages = 0;
         original_total_pages = 0;
@@ -266,15 +270,15 @@ private:
 // AZARAC_AVR_STUB は __AVR__ を定義しつつホスト ABI を使うので、期待値はホスト側と同じ。
 #if AZARAC_NANKAI_MAX_PAGES == 63
 #  if defined(__AVR__) && !defined(AZARAC_AVR_STUB)
-static_assert(sizeof(NankaiPageBuffer) == 1158, "NankaiPageBuffer AVR layout");
-static_assert(offsetof(NankaiPageBuffer, aggregated_text) == 23, "aggregated_text AVR offset");
+static_assert(sizeof(NankaiPageBuffer) == 1162, "NankaiPageBuffer AVR layout");
+static_assert(offsetof(NankaiPageBuffer, aggregated_text) == 27, "aggregated_text AVR offset");
 #  else
-static_assert(sizeof(NankaiPageBuffer) == 1160, "NankaiPageBuffer host/stub layout");
-static_assert(offsetof(NankaiPageBuffer, aggregated_text) == 24, "aggregated_text host/stub offset");
+static_assert(sizeof(NankaiPageBuffer) == 1168, "NankaiPageBuffer host/stub layout");
+static_assert(offsetof(NankaiPageBuffer, aggregated_text) == 28, "aggregated_text host/stub offset");
 #  endif
 #elif AZARAC_NANKAI_MAX_PAGES == 4 && defined(__AVR__) && !defined(AZARAC_AVR_STUB)
-static_assert(sizeof(NankaiPageBuffer) == 96, "NankaiPageBuffer AVR preset layout");
-static_assert(offsetof(NankaiPageBuffer, aggregated_text) == 23, "aggregated_text AVR preset offset");
+static_assert(sizeof(NankaiPageBuffer) == 100, "NankaiPageBuffer AVR preset layout");
+static_assert(offsetof(NankaiPageBuffer, aggregated_text) == 27, "aggregated_text AVR preset offset");
 #endif
 
 // 複数のページバッファを bitmap 追跡 + LRU 追い出しで管理する。バッファ数 = AZARAC_NANKAI_BUFFERS（azaraC_config.h）。
@@ -353,18 +357,25 @@ public:
         return (idx >= 0) ? &_buffers[idx] : nullptr;
     }
 
-    // bulk feed が返却候補にした集約本文が、同じ完成バッファを指したままかを確かめる。
-    // 本文の借用先を守るためにページ受理を変えず、矛盾した本文を返さない判定だけを提供する。
-    bool isCompleteAggregateForKey(const NankaiPageKey& key, const char* text_start,
-                                   uint16_t text_len) const {
+    // bulk feed が返却候補にした集約本文の借用世代を返す。対象が完成バッファでなければ 0 を返す。
+    uint32_t completeAggregateGeneration(const NankaiPageKey& key, const char* text_start,
+                                         uint16_t text_len) const {
         const int8_t idx = findBuffer(key);
-        return idx >= 0 && _buffers[idx].aggregated_text == text_start &&
-               _buffers[idx].isComplete() && _buffers[idx].getTextLength() == text_len;
+        if (idx < 0 || _buffers[idx].aggregated_text != text_start ||
+            !_buffers[idx].isComplete() || _buffers[idx].getTextLength() != text_len) {
+            return 0;
+        }
+        return _buffers[idx].generation;
     }
 
-    const NankaiPageBuffer* findCompleteBuffer(const NankaiPageKey& key) const {
+    // bulk feed が返却候補にした集約本文が、取得時と同じ世代の完成バッファを指したままかを確かめる。
+    // 世代が違えば同じ鍵・同じ長さへ再集約されていても再利用とみなし、本文を信用しない。
+    bool isCompleteAggregateForKey(const NankaiPageKey& key, const char* text_start,
+                                   uint16_t text_len, uint32_t generation) const {
         const int8_t idx = findBuffer(key);
-        return idx >= 0 && _buffers[idx].isComplete() ? &_buffers[idx] : nullptr;
+        return idx >= 0 && _buffers[idx].aggregated_text == text_start &&
+               _buffers[idx].isComplete() && _buffers[idx].getTextLength() == text_len &&
+               _buffers[idx].generation == generation;
     }
 
     // 通知できなかった完成状態は、重複ページとして再送を吸い込まないように破棄する。
