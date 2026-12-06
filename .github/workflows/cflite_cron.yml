@@ -22,5 +22,5 @@ jobs:
         with:
           github-token: ${{ secrets.GITHUB_TOKEN }}
           fuzz-seconds: 600
+          # prune はクラッシュを生成せず SARIF も書かれないため output-sarif は指定しない。
           mode: 'prune'
-          output-sarif: true
