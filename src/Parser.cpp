@@ -5,9 +5,18 @@
 namespace azaraC {
 
 #if AZARAC_ENABLE_NANKAI
-static uint32_t nankaiTextCrc(const char* text, uint16_t len) {
-    return internal::Decoder::crc24q(reinterpret_cast<const uint8_t*>(text),
-                                     static_cast<uint16_t>(len * 8));
+// 一括入力で返却候補にした集約本文の同一性判定。
+// CRC-24Q は短く、AEGSKR と APAAAA のように異なる本文でも衝突する。借用先が再利用された
+// 場合に 24 bit だけで照合すると、別の本文へ張り替えて通知してしまう。
+// 本文そのものを保持すると最大 MAX_PAGES * TEXT_PER_PAGE = 1134 バイトの追加 RAM が要り、
+// AVR では現実的でないため、衝突しにくい 64 bit の FNV-1a で照合する。
+static uint64_t nankaiTextDigest(const char* text, uint16_t len) {
+    uint64_t hash = 1469598103934665603ULL;   // FNV offset basis
+    for (uint16_t i = 0; i < len; ++i) {
+        hash ^= static_cast<uint8_t>(text[i]);
+        hash *= 1099511628211ULL;             // FNV prime
+    }
+    return hash;
 }
 #endif
 
@@ -63,7 +72,7 @@ bool Parser::feed(const uint8_t* data, size_t len, Message& out, uint32_t report
     internal::DedupKey borrowed_dedup_key{};
     const char* borrowed_text = nullptr;
     uint16_t borrowed_len = 0;
-    uint32_t borrowed_text_crc = 0;
+    uint64_t borrowed_text_digest = 0;
     bool borrowed_output = false;
 #endif
     while (len > 0) {
@@ -89,7 +98,7 @@ bool Parser::feed(const uint8_t* data, size_t len, Message& out, uint32_t report
                     borrowed_key.report_classification));
                 borrowed_text = nankai->aggregated_text_ptr;
                 borrowed_len = nankai->aggregated_len;
-                borrowed_text_crc = nankaiTextCrc(borrowed_text, borrowed_len);
+                borrowed_text_digest = nankaiTextDigest(borrowed_text, borrowed_len);
                 borrowed_output = true;
             }
 #endif
@@ -100,22 +109,22 @@ bool Parser::feed(const uint8_t* data, size_t len, Message& out, uint32_t report
 #if AZARAC_ENABLE_NANKAI
     const bool borrowed_still_valid = borrowed_output &&
         _nankaiBuffers.isCompleteAggregateForKey(borrowed_key, borrowed_text, borrowed_len) &&
-        nankaiTextCrc(borrowed_text, borrowed_len) == borrowed_text_crc;
+        nankaiTextDigest(borrowed_text, borrowed_len) == borrowed_text_digest;
     if (borrowed_output && !borrowed_still_valid) {
         // 同事象が別スロットで再完成していれば、最初の返却候補の参照先だけそちらへ張り替える。
         const internal::NankaiPageBuffer* rebound = _nankaiBuffers.findCompleteBuffer(borrowed_key);
         bool rebounded = false;
         if (rebound && rebound->getTextLength() == borrowed_len &&
-            nankaiTextCrc(rebound->aggregated_text, borrowed_len) == borrowed_text_crc) {
+            nankaiTextDigest(rebound->aggregated_text, borrowed_len) == borrowed_text_digest) {
             Mt43Data* out_mt43 = out.getMt43();
             NankaiData* out_nankai = out_mt43 ? out_mt43->getNankai() : nullptr;
             if (out_nankai) {
+                // 本文の借用先だけを張り替える。通知済みの返却候補が持っていた
+                // truncated / total_page / page はそのまま残す（後から成立した電文の
+                // メタデータで上書きすると、返す本文とページ情報が食い違う）。
                 out_nankai->aggregated_text_ptr = rebound->aggregated_text;
                 out_nankai->aggregated_len = borrowed_len;
                 out_nankai->is_aggregated = true;
-                out_nankai->page = 1;
-                out_nankai->truncated = rebound->truncated;
-                out_nankai->total_page = rebound->original_total_pages;
                 rebounded = true;
             }
         }

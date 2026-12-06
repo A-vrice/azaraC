@@ -154,7 +154,7 @@ endif
 
 ifeq ($(NEED_LOCK),)
 
-.PHONY: all clean run run-small-pages run-nankai-single-buffer run-dedup-off run-tsunami-labels-off run-lto run-lang-defaults fuzz fuzz-sanitize fuzz-libfuzzer decode dedup-realday bench bench-dedup bench-decode compare-realdata check check-xml check-strict-compile coverage test-no-alloc pgm-stub test-time-irq avr-layout nmea-policy utf8-trim
+.PHONY: all clean run run-small-pages run-nankai-single-buffer run-dedup-off run-tsunami-labels-off run-lto run-lang-defaults run-lang-off fuzz fuzz-sanitize fuzz-libfuzzer decode dedup-realday bench bench-dedup bench-decode compare-realdata check check-xml check-strict-compile coverage test-no-alloc pgm-stub test-time-irq avr-layout nmea-policy utf8-trim
 
 all: $(TEST_BIN)
 

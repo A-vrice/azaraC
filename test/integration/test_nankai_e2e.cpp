@@ -503,8 +503,8 @@ TEST_CASE("Nankai E2E: bulk feed rebinds output re-aggregated in another slot") 
 }
 #endif
 
-#if AZARAC_NANKAI_BUFFERS >= 2 && AZARAC_ENABLE_DEDUP
-TEST_CASE("Nankai E2E: bulk feed rejects a same-length different re-aggregate") {
+#if AZARAC_NANKAI_BUFFERS >= 2
+TEST_CASE("Nankai E2E: bulk feed handles a same-length different re-aggregate") {
     azaraC::Parser parser;
     azaraC::Message msg;
     uint8_t bits[32];
@@ -534,8 +534,19 @@ TEST_CASE("Nankai E2E: bulk feed rejects a same-length different re-aggregate") 
     bulk += nmeaPage(1, 2, 5, a1, sizeof(a1), 31);
     bulk += nmeaPage(2, 2, 5, x2, sizeof(x2), 31);
 
+#if AZARAC_ENABLE_DEDUP
+    // 同一事象の再完成なので dedup が抑止する。
     CHECK_FALSE(parser.feed(reinterpret_cast<const uint8_t*>(bulk.data()), bulk.size(), msg, 0));
     CHECK_FALSE(msg.valid);
+#else
+    // dedup 無効では、同じ長さでも本文が異なる再完成をそのまま通知する。
+    REQUIRE(parser.feed(reinterpret_cast<const uint8_t*>(bulk.data()), bulk.size(), msg, 0));
+    REQUIRE(msg.valid);
+    const azaraC::NankaiData* nankai = msg.getMt43()->getNankai();
+    REQUIRE(nankai != nullptr);
+    REQUIRE(nankai->is_aggregated);
+    CHECK(std::string(nankai->aggregated_text_ptr, nankai->aggregated_len) == "A1X2");
+#endif
 }
 #endif
 
