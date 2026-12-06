@@ -37,7 +37,7 @@ struct NankaiProgress {
 };
 #endif
 
-// RAM: Parser 実体は静的確保で約 6.6 KB（実測 6,624 B。既定: dedup 4 KB + Nankai 2×1,160 B + framer/decoder）、推奨 7.0 KB。
+// RAM: Parser 実体は静的確保で約 6.6 KB（実測 6,640 B。既定: dedup 4 KB + Nankai 2×1,168 B + framer/decoder）、推奨 7.0 KB。
 // dedup/Nankai 有効時は 64 bit epoch guard 用に 8 B を追加する（両方無効ならメンバ自体が存在しない）。
 // AVR preset（Nankai/DCX off、dedup 64x8）では約 0.7 KB。2 KB SRAM のターゲットでは Nankai/DCX を無効のままにすること。
 // スタック上限: feed() が host -Os で 808 B / AVR preset で 259 B。JSON 出力は別チェーン（host 1,600 B）。
@@ -69,7 +69,8 @@ public:
     // data の len バイトをすべて feed(byte) する（通信バッファをそのまま流す用途）。
     // 1 通以上成立すれば原則として true で、out には最後に成立した電文が残る（後続の重複や他 MT のフレームでは消えない）。
     // 途中で成立した電文は上書きされるので、取りこぼしたくないときは feedUntilMessage() を使うこと。
-    // 南海トラフ集約が最後の返却候補のまま借用先を再利用されたら、誤った本文を返さないためその通知を抑止して false を返す。時計の世代変更や大きな後退でも集約状態ごと破棄され得る。
+    // 南海トラフ集約が最後の返却候補のまま借用先を再利用されたら、同事象の再集約へ張り替えず、誤った本文を返さないためその通知を抑止して false を返す。
+    // 時計の世代変更や大きな後退でも集約状態ごと破棄され得る。
     // false のとき out.valid は false。他のフィールドは診断用の unsupported_reason を除き未定義。
     // nullptr または len == 0 では unsupported_reason を変更しない。
     bool feed(const uint8_t* data, size_t len, Message& out, uint32_t report_unix = 0);

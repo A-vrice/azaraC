@@ -222,7 +222,7 @@
 
 // 南海トラフ前沿のページバッファ MAX_PAGES 63 は仕様の最大ページ数（Pn/Pm は 6 bit、1-63）なので、既定ではページ打ち切りが構造的に起きない（実観測の最大は 27）。
 // BUFFERS 2: 訓練（Rc=7）と実警報（Rc=2）は別事象として同時進行し得るため、ホスト既定は 2（1 だと交互到着で互いに追い出し合い両方未完成になる）。
-// RAM はバッファ数に比例（ホスト 63 ページで 1,160 B/個）。AVR preset は NANKAI 自体が無効で、有効化時の既定は 1（下方の AVR 分岐）。
+// RAM はバッファ数に比例（ホスト 63 ページで 1,168 B/個）。AVR preset は NANKAI 自体が無効で、有効化時の既定は 1（下方の AVR 分岐）。
 #ifndef AZARAC_NANKAI_MAX_PAGES
 #define AZARAC_NANKAI_MAX_PAGES 63
 #endif
