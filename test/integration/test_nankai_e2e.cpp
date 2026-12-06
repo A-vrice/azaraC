@@ -410,6 +410,49 @@ TEST_CASE("Nankai E2E: copied Message keeps a borrowed pointer into Parser stora
     CHECK(std::string(copied->aggregated_text_ptr, copied->aggregated_len) != "FIRST-EVENT-TEXT");
 }
 
+// 一括 feed では、完成して返却候補になった集約バッファを同じ呼び出しの後続ページで再利用しない。
+// 返し終える前に本文が別事象へすり替わると、呼び出し側が true を見てすぐ JSON 化しても誤った警報文になる。
+TEST_CASE("Nankai E2E: bulk feed protects the returned aggregate text") {
+    azaraC::Parser parser;
+    azaraC::Message msg;
+    uint8_t bits[32];
+
+    auto nmeaPage = [&](uint8_t page, uint8_t total, uint8_t info_code,
+                        const uint8_t* text, uint8_t text_len, uint8_t minute) {
+        buildNankaiPage(page, total, info_code, text, text_len, bits,
+                        /*rt_month=*/6, /*rt_day=*/15, /*rt_hour=*/12, minute,
+                        /*information_type=*/0, /*report_classification=*/2);
+        return makeNmeaQzqsm(58, bits);
+    };
+
+    // 先に未完成の実警報で空きを埋め、A が完成した時点で全スロットを占有した状態にする。
+    for (uint8_t i = 0; i + 1 < azaraC::internal::NankaiPageBufferManager::MAX_BUFFERS; ++i) {
+        const uint8_t filler[] = {static_cast<uint8_t>('F'), static_cast<uint8_t>('0' + i)};
+        CHECK_FALSE(feedAll(parser, msg, nmeaPage(1, 2, 7, filler, sizeof(filler), i)));
+    }
+
+    const uint8_t a1[] = {'A', '1'};
+    const uint8_t a2[] = {'A', '2'};
+    CHECK_FALSE(feedAll(parser, msg, nmeaPage(1, 2, 5, a1, sizeof(a1), 30)));
+
+    // A の最終ページで完成させ、その直後に別事象 C の最初のページを同じ一括入力へ入れる。
+    // 保護が無ければ完成直後の A が最優先で追い出され、C の本文で上書きされる。
+    std::string bulk = nmeaPage(2, 2, 5, a2, sizeof(a2), 30);
+    const uint8_t c1[] = {'C', '1'};
+    bulk += nmeaPage(1, 2, 6, c1, sizeof(c1), 31);
+
+    REQUIRE(parser.feed(reinterpret_cast<const uint8_t*>(bulk.data()), bulk.size(), msg, 0));
+    REQUIRE(msg.valid);
+    const azaraC::NankaiData* nankai = msg.getMt43()->getNankai();
+    REQUIRE(nankai != nullptr);
+    REQUIRE(nankai->is_aggregated);
+    CHECK(std::string(nankai->aggregated_text_ptr, nankai->aggregated_len) == "A1A2");
+
+    StringPrint sp;
+    internal::JsonSerializer::serialize(msg, sp);
+    CHECK(sp.str().find("\"text_utf8\":\"A1A2\"") != std::string::npos);
+}
+
 // ページ別の本文長は最初の NUL まで。NankaiPageBuffer::compactText() と同じ手順。
 // 実電文の最終ページは送信中 NUL パッドなので、集約本文は ページ数 * TEXT_PER_PAGE より短くなる。
 [[maybe_unused]] static uint16_t pageUsedLength(const uint8_t* page) {

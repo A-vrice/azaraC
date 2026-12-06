@@ -701,7 +701,8 @@ jobs:
             "${{ needs.coverage.result }}" \
             "${{ needs.platformio-compile.result }}"
           do
-            [ "$result" = "success" ] || failed=1
+            # 条件付きジョブの skipped は成功扱いにし、failure / cancelled だけを落とす。
+            [ "$result" = "success" ] || [ "$result" = "skipped" ] || failed=1
           done
           if [ "$failed" -ne 0 ]; then
             echo "One or more CI jobs did not succeed" >&2

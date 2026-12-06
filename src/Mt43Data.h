@@ -2,7 +2,7 @@
 // MT=43 (QZQSM/DCR) のデータ構造とタグ付き union。ビット位置は IS-QZSS-DCR-017（azarashi の定義表）由来。
 //
 // 規約: payload の全型（EewData … MarineData）は trivially copyable/destructible のまま維持すること（スカラ・固定長配列・POD のみ、所有ポインタ禁止）。
-// コピー/ムーブ/破棄が memcpy とタグのリセットで済む前提。
+// コピー/ムーブがストレージ上の値複製で済み、破棄がタグのリセットで済む前提。
 
 #if defined(__AVR__)
 #include "internal/avr_std/cstdint"
