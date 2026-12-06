@@ -149,6 +149,10 @@ bool Parser::postDecodeAt(const Message& decoded, Message& out, uint32_t identit
             if (aggregate == internal::NankaiAggregateResult::DuplicateComplete) {
                 // 完成済みイベントの再送。本文は再出力せず、dedup 履歴だけ更新する。
                 // 未完成ページの重複ではここへ来ない（完成通知を抑止しないため）。
+                // 履歴に無ければここで挿入されるのも意図的: 完成バッファが生きている間の再送を
+                // 以後も抑止するため。挿入しないと、バッファ失効後に全ページを再受信したとき
+                // 通常経路で改めて通知され得る。固定長表なので、この挿入で別の古い履歴が
+                // 押し出されることはある（AZARAC_DEDUP_WAYS=1 ではどの新規事象でも同じ）。
                 (void)_dedup.isDuplicate(key, now_ms, window_ms);
                 out.clear();
                 return false;

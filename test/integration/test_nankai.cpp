@@ -360,9 +360,20 @@ TEST_CASE("NankaiPageBufferManager") {
         CHECK(manager.addPage(keyA, 1, 2, text1, now) == nullptr);
         REQUIRE(manager.getBuffer(keyA) != nullptr);
 
+        // 2 スロット構成では空きを埋めてから不正ページを試す。検証より先に確保すると
+        // 最古の keyA が追い出されるため、keyA が残ることが回帰の判定になる。
+#if AZARAC_NANKAI_BUFFERS >= 2
+        NankaiPageKey keyC = {3};
+        uint8_t text3[18] = {'C', '1', 0};
+        CHECK(manager.addPage(keyC, 1, 2, text3, now) == nullptr);
+        REQUIRE(manager.getBuffer(keyC) != nullptr);
+#endif
         // page > total の不正ページは、別鍵の新規バッファを割り当ててはいけない。
         CHECK(manager.addPage(keyB, 2, 1, text1, now) == nullptr);
         CHECK(manager.getBuffer(keyA) != nullptr);
+#if AZARAC_NANKAI_BUFFERS >= 2
+        CHECK(manager.getBuffer(keyC) != nullptr);
+#endif
         CHECK(manager.getBuffer(keyB) == nullptr);
         CHECK(manager.getBuffer(keyA)->received_count == 1);
 

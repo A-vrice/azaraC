@@ -560,10 +560,17 @@ def main() -> int:
 
 def run_mutations(args, static_link):
     # 前回の強制終了で残った変異を先に戻す（変異を読む前に必ず行う）。
+    # 復旧したソースは変異前の内容に戻るが、変異版でビルド済みの .o / テストバイナリは
+    # そのまま残る。--list はこの直後に早期 return するため、ここで無効化しておく。
+    recovered = False
     for rel in LIB_SRCS:
         path = ROOT / rel
         if path.exists() and recover_stale_backup(path):
             print(f"recovered stale mutant: {rel}", file=sys.stderr)
+            invalidate_object(rel)
+            recovered = True
+    if recovered:
+        invalidate_test_binary()
 
     selected = [
         rel
