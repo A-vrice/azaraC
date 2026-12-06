@@ -11,6 +11,7 @@ jobs:
   PR:
     runs-on: ubuntu-latest
     permissions:
+      actions: read   # 過去の corpus / build を artifact から取得する
       contents: read
       security-events: write
     concurrency:
@@ -46,3 +47,5 @@ jobs:
         with:
           sarif_file: cifuzz-sarif/results.sarif
           checkout_path: cifuzz-sarif
+          # address / undefined の2ジョブが同じ category で衝突しないようにする。
+          category: ${{ matrix.sanitizer }}
