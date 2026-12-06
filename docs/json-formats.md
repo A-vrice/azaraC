@@ -366,7 +366,7 @@ A9=1 / A2=71が5通、A9=0 / A2=111（Null Message）が1通。
 
 **azaraC** — `{month, day, hour, min, unix}` の5項目。
 `unix` は `unix_time == 0`（未解決）のとき **`null`**、解決済みのときは数値。
-未解決（`report_unix` が2000-01-01未満）でも `month` / `day` / `hour` / `min` は生値のまま保持し、`unix` だけが `null`。範囲外の `day` / `hour` / `min` は0、`month` は与えられた値のまま。
+未解決（`report_unix` が2000-01-01未満）でも、電文が運んだ分解値は `month` / `day` / `hour` / `min` に保持し、`unix` だけが `null`。範囲外の `day` / `hour` / `min` は0、`month` は与えられた値のまま。津波の到着時刻（`resolveArrivalTime()`）は month/day を運ばないため、未解決時は month/day が 0 のまま hour/min だけが残る。DCX の onset は A7=0 または基準時刻が2000-01-01未満のとき全0になる。
 
 - 津波の到着時刻は §1.2の `arrival_status` で状態を明示する。
   例（`test/data/test_realdata_generated.cpp` の `$QZQSM,56,53ADA8BECF…`、Ta = 2047 = hour 31, min 63）:

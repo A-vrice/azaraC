@@ -565,6 +565,9 @@ static const Mt43Data::ActiveType kPayloadTypes[] = {
 #if (AZARAC_ENABLE_MARINE)
     Mt43Data::ActiveType::Marine,
 #endif // AZARAC_ENABLE_MARINE
+    // 全カテゴリ無効でも配列を空（ゼロ長）にしないための番兵。
+    // ループ側は default 分岐で None をそのまま許容する。
+    Mt43Data::ActiveType::None,
 };
 
 static void initAsType(Mt43Data& data, Mt43Data::ActiveType type) {

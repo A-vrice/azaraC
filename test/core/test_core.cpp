@@ -764,29 +764,33 @@ TEST_CASE("DedupFilter: 追い出すのは最終受信が最も古いエント�
         }
     }
 
-    // 最古の way を再アクセスして最新化すると、次に古い way が追い出し対象になる
+    // 最古の way を再アクセスして最新化すると、次に古い way が追い出し対象になる。
+    // 以降の時刻は初期化で使った最大時刻（WAYS-1 番目に大きい seen）より後に置く。
+    // 未来の seen が残ったまま past の時刻で再アクセスすると、符号なし age が巨大になり
+    // その way が「最古」と誤判定される（WAYS>=91 で顕在化する）。
     const uint8_t next_oldest_way =
         static_cast<uint8_t>((oldest_way + 1) % azaraC::internal::DEDUP_WAYS);
-    CHECK(filter.isDuplicate(keys[oldest_way], base + 9000u, BIG_WINDOW));
+    const uint32_t latest_seen = base + static_cast<uint32_t>(azaraC::internal::DEDUP_WAYS - 1) * 100u;
+    CHECK(filter.isDuplicate(keys[oldest_way], latest_seen + 100u, BIG_WINDOW));
 
     // 満杯のセットへ新しい鍵を入れる: 追い出されるのは最新（再アクセス済み）でも way0 でもなく next_oldest_way。
-    (void)filter.isDuplicate(keys[azaraC::internal::DEDUP_WAYS], base + 10000u, BIG_WINDOW);
+    (void)filter.isDuplicate(keys[azaraC::internal::DEDUP_WAYS], latest_seen + 200u, BIG_WINDOW);
 
     if (azaraC::internal::DEDUP_WAYS == 1) {
-        CHECK(filter.isDuplicate(keys[azaraC::internal::DEDUP_WAYS], base + 10001u, BIG_WINDOW));
-        CHECK_FALSE(filter.isDuplicate(keys[oldest_way], base + 10002u, BIG_WINDOW));
+        CHECK(filter.isDuplicate(keys[azaraC::internal::DEDUP_WAYS], latest_seen + 201u, BIG_WINDOW));
+        CHECK_FALSE(filter.isDuplicate(keys[oldest_way], latest_seen + 202u, BIG_WINDOW));
         return;
     }
 
-    CHECK(filter.isDuplicate(keys[oldest_way], base + 10001u, BIG_WINDOW));
+    CHECK(filter.isDuplicate(keys[oldest_way], latest_seen + 201u, BIG_WINDOW));
     // way 0 と末尾 way が走査対象に含まれることも確認（w=0 -> 1 変異の検出）
     if (next_oldest_way != 0) {
-        CHECK(filter.isDuplicate(keys[0], base + 10002u, BIG_WINDOW));
+        CHECK(filter.isDuplicate(keys[0], latest_seen + 202u, BIG_WINDOW));
     }
     if (next_oldest_way != azaraC::internal::DEDUP_WAYS - 1) {
-        CHECK(filter.isDuplicate(keys[azaraC::internal::DEDUP_WAYS - 1], base + 10003u, BIG_WINDOW));
+        CHECK(filter.isDuplicate(keys[azaraC::internal::DEDUP_WAYS - 1], latest_seen + 203u, BIG_WINDOW));
     }
-    CHECK_FALSE(filter.isDuplicate(keys[next_oldest_way], base + 10004u, BIG_WINDOW));
+    CHECK_FALSE(filter.isDuplicate(keys[next_oldest_way], latest_seen + 204u, BIG_WINDOW));
 }
 
 TEST_CASE("DedupFilter: 32bit 時刻のラップをまたぐ victim 選択") {

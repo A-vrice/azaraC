@@ -104,8 +104,10 @@ TEST_CASE("Tsunami notifications: Co_1..Co_3 decoded and serialized") {
     const std::string& s = sp.str();
     CHECK(s.find("\"notifications\"") != std::string::npos);
     CHECK(s.find("\"code\":122") != std::string::npos);
-    // 表が有効な構成（非 AVR 既定、または EEW/震源有効）ではラベルも出る。
-#if (AZARAC_ENABLE_EEW || AZARAC_ENABLE_HYPOCENTER || AZARAC_TSUNAMI_NOTIFICATION_LABELS)
+    // 表が有効な構成（非 AVR 既定、または EEW/震源有効）で、かつラベル言語が1つのときラベルも出る。
+    // 両言語0では AZARAC_LOOKUP_LANG が無効になり label は null が正しい。
+#if (AZARAC_ENABLE_EEW || AZARAC_ENABLE_HYPOCENTER || AZARAC_TSUNAMI_NOTIFICATION_LABELS) && \
+    (AZARAC_LANG_JA || AZARAC_LANG_EN)
     CHECK(s.find("\"label\":null") == std::string::npos);
 #endif
 }

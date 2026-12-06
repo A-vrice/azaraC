@@ -224,13 +224,13 @@ python test/scripts/gen_all_vectors.py --nankai-header-only
 # JSON ベクタごと作り直す場合（azarashi が必要。JSON は参照ベクタなので、固定を保つなら元に戻す）
 pip install azarashi==0.17.1
 python test/scripts/gen_all_vectors.py
-git checkout -- test/data/dcr_vectors.json test/data/dcx_vectors.json test/data/nankai_vectors.json
+git checkout -- test/data/dcr_vectors.json test/data/dcx_vectors.json test/data/nankai_vectors.json test/data/nankai_vectors.sha256
 ```
 
 `*_vectors.json` はazarashi 0.17.1で `params` の形が変わり（`type` の改名、`satellite_svid` の追加、`report_time` のタイムゾーン付与など）。
 さらに `timestamp` と暦年の解決が `datetime.now()` に依存するため、再生成のたびに内容が変わる。
 `*_vectors.json` は `make -C test bench-dedup`（`test/bench/bench_dedup.cpp`）や `compare_nankai_aggregation.py` が読む参照データとしてリポジトリに残すため、再生成後にコミットするのは `nankai_pages_generated.h` のみとする。
-JSONは上のコマンドで元に戻す。
+JSONは上のコマンドで元に戻す。`nankai_vectors.sha256` も `gen_all_vectors.py` が更新するため、JSON と一緒に戻す（`hash_nankai_vectors.py --check` が照合する）。
 同ヘッダはazarashi 0.17.0と0.17.1で同一である。`.github/workflows/ci.yml` のfixture-driftもJSONは検査せずヘッダだけを見る。
 
 ## AVR開発

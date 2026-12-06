@@ -976,7 +976,10 @@ TEST_CASE("Nankai E2E: 63-page maximum aggregation (protocol limit)") {
     CHECK(s.find("\"text_hex\"") == std::string::npos);
 }
 
+#endif // AZARAC_NANKAI_MAX_PAGES >= 63
+
 // 逆順（27→1）で完成しても代表ページは page=1。
+// 27〜62 ページ構成でもコンパイルされるよう、>=63 のブロックの外に置く。
 #if AZARAC_NANKAI_MAX_PAGES >= 27
 TEST_CASE("Nankai E2E: reversed completion still reports page 1") {
     azaraC::Parser parser;
@@ -1003,8 +1006,6 @@ TEST_CASE("Nankai E2E: reversed completion still reports page 1") {
     CHECK(completed);
 }
 #endif // AZARAC_NANKAI_MAX_PAGES >= 27
-
-#endif // AZARAC_NANKAI_MAX_PAGES >= 63
 
 // ゼロ長集約（全ページ本文が 0）は is_aggregated=false のまま、完成ページ番号を provenance として保つ。
 TEST_CASE("Nankai E2E: zero-length aggregation keeps completing page number") {
