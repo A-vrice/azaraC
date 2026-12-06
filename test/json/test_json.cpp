@@ -163,8 +163,17 @@ static bool has(const std::string& s, const std::string& sub) {
 #  define LBL(ja, en) ""
 #endif
 
+// ラベル表が無い構成（JA=0 かつ EN=0）では LBL() が "" になり、ラベルは null か欠落になる。
+// その構成では期待値の一致ではなく「誤った非 null ラベルが出ていないこと」を検証する。
 static bool hasLabel(const std::string& s, const char* key, const char* value) {
+#if (AZARAC_LANG_JA) || (AZARAC_LANG_EN)
     return s.find(std::string("\"") + key + "\":\"" + value + "\"") != std::string::npos;
+#else
+    (void)value;
+    const std::string prefix = std::string("\"") + key + "\":";
+    const size_t pos = s.find(prefix);
+    return pos == std::string::npos || s.compare(pos + prefix.size(), 4, "null") == 0;
+#endif
 }
 
 // JSON 中で "key":value が境界つきで存在することを検証（value の直後が区切り文字か文字列終端）。
@@ -301,8 +310,10 @@ TEST_CASE("JSON Serialization: MT=44 DCX J-Alert") {
     CHECK(hasField(s, "\"a3_provider\":2"));
     CHECK(hasField(s, "\"ex8_area_type\":0"));
     CHECK(has(s, "\"jalert_target\":{"));
+#if (AZARAC_LANG_JA) || (AZARAC_LANG_EN)
     CHECK(has(s, std::string("\"prefectures\":[{\"position\":47,\"label\":\"")
                              + LBL("沖縄県", "Okinawa Prefecture") + "\""));
+#endif
     CHECK(hasField(s, "\"position\":46"));
     CHECK(hasField(s, "\"position\":45"));
     CHECK(s.find("prefecture_mode") == std::string::npos);
@@ -486,7 +497,9 @@ TEST_CASE("JSON Serialization: MT=43 EEW") {
     CHECK(hasLabel(s, "intensity_lower_label", LBL("震度4", "Seismic intensity of 4")));
     CHECK(hasLabel(s, "intensity_upper_label", LBL("震度5弱", "Seismic intensity of 5-lower")));
     // eew_forecast_region の疎キーテーブル（code 1 → 北海道道央）
+#if (AZARAC_LANG_JA) || (AZARAC_LANG_EN)
     CHECK(has(s, std::string("\"code\":1,\"label\":\"") + LBL("北海道道央", "Central Area of Hokkaido (Do'o)") + "\""));
+#endif
     CHECK(has(s,"\"data\":{"));
     CHECK(hasField(s,"\"depth\":60"));
     CHECK(hasField(s,"\"magnitude\":65"));
@@ -522,7 +535,7 @@ TEST_CASE("JSON Serialization: label_en is emitted when both languages are on") 
 
 // 数量コードの境界値とセンチネルがラベルとして可視化されること（501/101 は境界超過、511/127 は不明で、生コード値では利用者が判別できない）。
 #if (AZARAC_ENABLE_EEW)
-// 両言語無効では LBL が "" を返し hasLabel(..., "") が常に真になる（空振り通過）。その構成ではラベル自体が出ないのでテストごとコンパイルしない。
+// 両言語無効では LBL が "" を返すため、値の一致を見るラベル検証は意味を成さない（hasLabel はその構成で「null か欠落」を検証する）。値まで見るこのテストはテストごとコンパイルしない。
 #if (AZARAC_LANG_JA) || (AZARAC_LANG_EN)
 TEST_CASE("JSON Serialization: quantity labels expose bounds and sentinels") {
     Message m{};
@@ -622,7 +635,9 @@ TEST_CASE("JSON Serialization: MT=43 Hypocenter") {
     CHECK(hasField(s, "\"epicenter\":791"));
     CHECK(hasLabel(s, "epicenter_label", LBL("日向灘", "Hyuganada Sea")));
     CHECK(has(s, "\"notifications\":["));
+#if (AZARAC_LANG_JA) || (AZARAC_LANG_EN)
     CHECK(has(s, std::string("\"code\":201,\"label\":\"") + LBL("強い揺れに警戒してください。", "Watch out for strong tremors.") + "\""));
+#endif
 }
 
 #if (AZARAC_LANG_JA) || (AZARAC_LANG_EN)
@@ -946,7 +961,9 @@ TEST_CASE("JSON Serialization: MT=43 Ash Fall") {
     CHECK(hasField(s, "\"arrival_time_code\":3"));
     CHECK(hasLabel(s, "arrival_time_label", LBL("3時間", "3 hours")));
     CHECK(s.find("arrival_hour") == std::string::npos);
+#if (AZARAC_LANG_JA) || (AZARAC_LANG_EN)
     CHECK(has(s, std::string("\"warning_code\":2,\"warning_code_label\":\"") + LBL("やや多量の降灰", "Moderate ash fall") + "\""));
+#endif
     CHECK(has(s, "\"local_gov\":1100000,\"local_gov_label\":"));
     CHECK(has(s, "\"local_gov\":1200000,\"local_gov_label\":"));
 }
@@ -1106,7 +1123,9 @@ TEST_CASE("JSON Serialization: MT=43 Marine") {
     CHECK(hasField(s, "\"region\":100"));
     // 疎キー negative: marine warning code 19 は未定義→null, 20 → 海上風警報
     CHECK(hasField(s, "\"warning_code\":19,\"warning_code_label\":null"));
+#if (AZARAC_LANG_JA) || (AZARAC_LANG_EN)
     CHECK(has(s, std::string("\"warning_code\":20,\"warning_code_label\":\"") + LBL("海上風警報", "Wind Warning") + "\""));
+#endif
 }
 #endif // AZARAC_ENABLE_MARINE
 
@@ -1328,7 +1347,12 @@ TEST_CASE("JSON Serialization: A11 guidance library selection") {
         {0, 111, 33, listA1, listB1, true,  "international both lists"},
         {0, 111, 61, listA1, nullptr, true, "international List B undefined"},
         {0, 111, 0,  "",     "",      true, "international empty labels"},
+#if (AZARAC_LANG_JA) || (AZARAC_LANG_EN)
         {1, 111, 0,  LBL("指示なし", "No instruction"), nullptr, false, "Japan empty code"},
+#else
+        // ラベル表が無い構成では a11=0 でもラベルは解決せず null になる。
+        {1, 111, 0,  nullptr, nullptr, false, "Japan empty code"},
+#endif
         {1, 71,  1,  nullptr, nullptr, false, "outside Japan has no library"},
     };
 
@@ -1820,16 +1844,20 @@ TEST_CASE("JSON: J-Alert objects") {
     {
         const std::string s = jalertJson(true);
         // position は JIS 都道府県コード（1 始まり）
+#if (AZARAC_LANG_JA) || (AZARAC_LANG_EN)
         CHECK(has(s, std::string("\"prefectures\":[{\"position\":47,\"label\":\"")
                                  + LBL("沖縄県", "Okinawa Prefecture") + "\"}]"));
+#endif
         CHECK(s.find("prefecture_labels") == std::string::npos);
         CHECK(s.find("prefecture_mode") == std::string::npos);
         CHECK(s.find("cities") == std::string::npos);
     }
     {
         const std::string s = jalertJson(false);
+#if (AZARAC_LANG_JA) || (AZARAC_LANG_EN)
         CHECK(has(s, std::string("\"cities\":[{\"code\":1101,\"label\":\"")
                                  + LBL("札幌市中央区", "Chuo Ward, Sapporo City") + "\"}]"));
+#endif
         CHECK(s.find("city_codes") == std::string::npos);
         CHECK(s.find("city_labels") == std::string::npos);
         CHECK(s.find("prefectures") == std::string::npos);
