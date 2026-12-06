@@ -109,7 +109,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **AVRベンチのスタブが `SREG` / `cli()` を提供していなかった**: f41550aで `internal::getMillis()` がAVRで `SREG` を退避・復元するようになったが、`test/bench/avr/shim/Arduino.h` はArduinoコアの `millis` / `Print` しか持っておらず、`make -C test bench` のUno / Mega / LTOの全構成が `'cli' was not declared in this scope` でコンパイルに失敗していた（exit 12）。
   実コアと同じく `<avr/interrupt.h>` / `<avr/io.h>` を取り込むようにした（`FlashString.h` が `FLASHEND` 用に後者を既に含むため、`SREG` はマクロのこともある）。
 - **レビュー指摘の記述を実装に合わせた**: `feed()` が `false` を返す理由（フレーム未完成・CRC誤り・重複でも `false`。`msg.unsupported_reason` に入るのは復号器が完成フレームを拒否した場合だけ）を `docs/api-reference.md` の3箇所で明確にし、 `unsupported_category` が出るのは手動で構築した `Mt43Data` の直列化だけであること（受信電文の復号では無効カテゴリは拒否され `payload_type` は `Empty`）を `docs/json-formats.md` に、
-    AVRプリセットで除外されるpayload型が `EewData` / `HypocenterData` / `NankaiData` だけで `SeismicData` / `TsunamiData` はカテゴリを無効にしても定義が残ることを `README.md` に書いた。
+    AVRプリセットで除外されるpayload型は `EewData` / `HypocenterData` / `NankaiData`。`SeismicData` / `TsunamiData` も対応カテゴリを無効にすると定義が除外されることを `README.md` に記載した。
 - **AVRの計測に実機構成のゲートを追加**: `test/bench/avr/autoresearch.sh` のstage 5b（Arduinoコアと同じ `-flto` の構成）は、リンクできることとATmega2560のSRAM 8,192Bに収まることがゲートになった（実測892B）。
   プローブ（`test/bench/avr/probe.cpp`）は入力バイトを `volatile` にして `feed()` が「フレーム未完成」に畳み込まれないようし、出力sinkの `write()` を不透明（中身を見ない演算）にしてシリアライズ経路と定義表が画像に残るようした。
   リンク画像に復号経路・シリアライザ・定義表が残っているかもゲートで検査する（実測: Unoに表8 / Megaに100 / Mega LTOに98シンボルが残る）。

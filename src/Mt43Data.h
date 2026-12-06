@@ -159,7 +159,7 @@ struct SeismicData {
 
 #if AZARAC_ENABLE_NANKAI
 // 南海トラフ前沿のページ集約。
-// aggregated_text_ptr（is_aggregated のとき）は Parser が静的保持する NankaiPageBuffer::aggregated_text[] への借用で、次の feed()/reset() かスロット再利用で無効になる（その頃バッファは別の事象を持ち得る）。
+// aggregated_text_ptr（is_aggregated のとき）は Parser が静的保持する NankaiPageBuffer::aggregated_text[] への借用で、次の feed()/reset()、updateClock() が時計の世代変更・大きな後退を検出したとき（clearAll）、またはスロット再利用で無効になる（その頃バッファは別の事象を持ち得る）。
 // 呼び出し側は直ちにコピー/シリアライズすること。
 // Message ごとに AZARAC_NANKAI_MAX_PAGES*18 B のコピーを避けるゼロコピー設計。
 struct NankaiData {
@@ -173,7 +173,7 @@ struct NankaiData {
     uint8_t report_day;     // 1-31 (5b)
     uint8_t report_hour;    // 0-23 (5b)
     uint8_t report_minute;  // 0-59 (6b)
-    const char* aggregated_text_ptr = nullptr;  // 次の feed()/reset() まで
+    const char* aggregated_text_ptr = nullptr;  // 次の feed()/reset() か updateClock() の時計リセットまで
     uint16_t aggregated_len = 0;
     bool is_aggregated = false;
     bool truncated = false;

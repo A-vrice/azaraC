@@ -85,7 +85,7 @@
 
 // 津波（dc=5）の防災通知コードのラベル。表は JA 5.8 KB / EN 5.2 KB で、AVR プリセットの
 // 共有バッファ（64 B）には収まらない。コードは常に復号するが、ラベルは既定で出さない。
-// 有効化する場合は AZARAC_FLASH_BUF_SIZE が 640 B になる（Uno では +576 B SRAM）。
+// 有効化する場合は AZARAC_FLASH_BUF_SIZE が通常 640 B（DCX/CAMF 有効時は 800 B）になる（Uno では DCX/CAMF 無効時で +576 B SRAM）。
 #ifndef AZARAC_TSUNAMI_NOTIFICATION_LABELS
 #define AZARAC_TSUNAMI_NOTIFICATION_LABELS 0
 #endif

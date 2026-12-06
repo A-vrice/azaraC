@@ -30,14 +30,14 @@ AVR（Uno・Megaを含む）は既定でSEISMIC/TSUNAMIのみ有効です。
   AVRプリセットの値で、DCRの全カテゴリを有効にしてもpayloadの最大は津波の69 Bのままなので、91 Bは変わりません。
   DCX/CAMFを追加すると `Mt44Data` が最大になり199 Bです。
   ホスト（g++、全カテゴリ + DCX/CAMF）では240 Bです。
-- 津波の通知ラベル（`notifications[].label`）はAVRプリセット（EEW/震源も無効）では既定で出ません（コードは出ます）。津波単独で有効化するには `-DAZARAC_TSUNAMI_NOTIFICATION_LABELS=1`（Flash約5.8 KB、共有バッファ640 B）。EEWか震源を有効にすると表が共有されラベルも出ます
+- 津波の通知ラベル（`notifications[].label`）はAVRプリセット（EEW/震源も無効）では既定で出ません（コードは出ます）。津波単独で有効化するには `-DAZARAC_TSUNAMI_NOTIFICATION_LABELS=1`（Flash約5.8 KB、共有バッファは通常640 B（DCX/CAMF有効時は800 B））。EEWか震源を有効にすると表が共有されラベルも出ます
 - EEWと震源はAVRプリセットで無効なので `getEew()` / `getHypocenter()` は既定で使えません。
   有効化する場合は `-DAZARAC_ENABLE_EEW=1` / `-DAZARAC_ENABLE_HYPOCENTER=1`
 - MT=44は `-DAZARAC_AVR_LARGE_FLASH=1` または `-DAZARAC_ENABLE_DCX_CAMF=1` で有効化します（Flashが64KBを超えるボードが対象）
 - Flash/SRAMの実測値はavr-gccの版によって変わります。`make -C test bench` がゲートするのは「SRAMが増えないこと」と「コア/自前の表が64 KiB窓に残ること」で、絶対バイト数ではありません（手元のavr-gcc 15.2実測: UnoプリセットFlash 18,552 B / RAM 108 B、Mega + DCX/CAMF 146,906 B / 858 B）
 - ラベルの言語は `-DAZARAC_LANG_JA=0 -DAZARAC_LANG_EN=1` で英語に切り替えられます（既定は日本語。両方1で `_label_en` 併記）
 - 南海トラフの集約テキスト（`NankaiData::aggregated_text_ptr`）は `Parser` 内部への借用ポインタです。
-  `Message` をコピーしても所有権は移らず、次の `feed()` / `reset()` で内容が変わります。
+  `Message` をコピーしても所有権は移らず、次の `feed()` / `reset()`、または `updateClock()` が時計の世代変更・大きな後退を検出したときに内容が変わります。
   `feed()` が `true` を返した直後にコピーするか、`toJson()` で出力してください（[APIリファレンス](docs/api-reference.md#nankaidata南海トラフ地震)、[ExamplesのRTOS実装](examples/rtos_freertos/rtos_freertos.ino)）
 
 ## インストール

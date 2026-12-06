@@ -556,6 +556,7 @@ jobs:
     name: CI Summary
     runs-on: ubuntu-latest
     needs:
+      - version-sync
       - host-test
       - sanitizer
       - fixture-drift
@@ -608,6 +609,7 @@ jobs:
           | Job | Status |
           |-----|--------|
           EOF
+          echo "| version-sync | ${{ needs.version-sync.result }} |" >> comment.md
           echo "| host-test | ${{ needs.host-test.result }} |" >> comment.md
           echo "| sanitizer | ${{ needs.sanitizer.result }} |" >> comment.md
           echo "| fixture-drift | ${{ needs.fixture-drift.result }} |" >> comment.md
@@ -685,6 +687,7 @@ jobs:
         run: |
           failed=0
           for result in \
+            "${{ needs.version-sync.result }}" \
             "${{ needs.host-test.result }}" \
             "${{ needs.sanitizer.result }}" \
             "${{ needs.fixture-drift.result }}" \
