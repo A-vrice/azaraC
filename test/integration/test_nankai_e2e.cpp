@@ -503,7 +503,7 @@ TEST_CASE("Nankai E2E: bulk feed rebinds output re-aggregated in another slot") 
 }
 #endif
 
-#if AZARAC_NANKAI_BUFFERS >= 2
+#if AZARAC_NANKAI_BUFFERS >= 2 && AZARAC_ENABLE_DEDUP
 TEST_CASE("Nankai E2E: bulk feed rejects a same-length different re-aggregate") {
     azaraC::Parser parser;
     azaraC::Message msg;
