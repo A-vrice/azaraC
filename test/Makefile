@@ -135,7 +135,7 @@ VPATH = ../src:../src/decoder:../src/framer:../src/json:../src/internal
 #
 # 残リスク: 強制 kill（SIGKILL/プロセスクラッシュ）では trap を実行できないためロックが残る。
 # その場合は test/.make-lock を手動で削除する（スクリプトのエラーにも記載）。
-LOCKABLE  := all run run-small-pages run-nankai-single-buffer run-dedup-off run-tsunami-labels-off run-lto run-lang-defaults clean \
+LOCKABLE  :=              all run run-small-pages run-nankai-single-buffer run-dedup-off run-tsunami-labels-off run-lto run-lang-defaults run-lang-off clean \
              test-no-alloc pgm-stub macro fuzz fuzz-sanitize fuzz-libfuzzer decode dedup-realday \
              bench bench-dedup bench-decode test-time-irq test-macro-compile test-macro-sizes \
              compare-realdata coverage check check-xml check-strict-compile \
@@ -210,6 +210,11 @@ run-lang-defaults:
 	$(MAKE) -B CXXFLAGS_EXTRA="-DAZARAC_LANG_JA=0 -DAZARAC_LANG_EN=1" run; s1=$$?; \
 	$(MAKE) -B CXXFLAGS_EXTRA="-DAZARAC_LANG_JA=1 -DAZARAC_LANG_EN=0" run; s2=$$?; \
 	$(MAKE) clean; [ $$s1 -eq 0 ] && [ $$s2 -eq 0 ]
+
+# 両言語無効（ラベル表なし）構成の検証。LBL() は "" になり、ラベルは null か欠落になる。
+# 値の一致を見るラベル検証は hasLabel が「null か欠落」を見る経路に切り替わる。
+run-lang-off:
+	$(MAKE) -B CXXFLAGS_EXTRA="-DAZARAC_LANG_JA=0 -DAZARAC_LANG_EN=0" run; status=$$?; $(MAKE) clean; exit $$status
 
 # Fuzz target — FUZZ_ITERATIONS をargv[1]として渡す (argv[1] > getenv > default)
 FUZZ_BIN = fuzz_decoder$(suffix $(TEST_BIN))
