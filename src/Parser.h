@@ -67,9 +67,9 @@ public:
     size_t feedUntilMessage(const uint8_t* data, size_t len, Message& out, uint32_t report_unix = 0);
 
     // data の len バイトをすべて feed(byte) する（通信バッファをそのまま流す用途）。
-    // 1 通以上成立すれば true で、out には最後に成立した電文が残る（後続の重複や他 MT のフレームでは消えない）。
+    // 1 通以上成立すれば原則として true で、out には最後に成立した電文が残る（後続の重複や他 MT のフレームでは消えない）。
     // 途中で成立した電文は上書きされるので、取りこぼしたくないときは feedUntilMessage() を使うこと。
-    // 南海トラフ集約の aggregated_text_ptr は、同じ呼び出し内では再利用・失効から保護する。時計の世代変更や大きな後退では集約状態ごと破棄され得る。
+    // 南海トラフ集約が最後の返却候補のまま借用先を再利用されたら、誤った本文を返さないためその通知を抑止して false を返す。時計の世代変更や大きな後退でも集約状態ごと破棄され得る。
     // false のとき out.valid は false。他のフィールドは診断用の unsupported_reason を除き未定義。
     // nullptr または len == 0 では unsupported_reason を変更しない。
     bool feed(const uint8_t* data, size_t len, Message& out, uint32_t report_unix = 0);

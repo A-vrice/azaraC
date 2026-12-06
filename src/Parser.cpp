@@ -49,19 +49,39 @@ bool Parser::feed(const uint8_t* data, size_t len, Message& out, uint32_t report
     // 成立後のフレームの復号は out を clear() するので、作業用に分けて成立したものだけ out へ写す。
     Message scratch;
     bool any = false;
+#if AZARAC_ENABLE_NANKAI
+    // 返却候補の借用先が後続ページで再利用されても、ページ受理は 1 バイト版と同じに保つ。
+    // 最後に返す集約だけが矛盾しないかを呼び出しの終わりで確かめる。
+    internal::NankaiPageKey borrowed_key{};
+    internal::DedupKey borrowed_dedup_key{};
+    const char* borrowed_text = nullptr;
+    uint16_t borrowed_len = 0;
+    bool borrowed_output = false;
+#endif
     while (len > 0) {
         const size_t n = feedUntilMessage(data, len, scratch, report_unix);
         if (scratch.valid) {
             out = scratch;
             any = true;
 #if AZARAC_ENABLE_NANKAI
+            borrowed_output = false;
             const Mt43Data* mt43 = scratch.getMt43();
             const NankaiData* nankai = mt43 ? mt43->getNankai() : nullptr;
             if (nankai && nankai->is_aggregated && nankai->aggregated_text_ptr) {
-                // 返却候補が参照する集約バッファを、この一括呼び出しの残りでは再利用・失効させない。
-                _nankaiBuffers.protectEvictionForText(nankai->aggregated_text_ptr);
-            } else {
-                _nankaiBuffers.clearEvictionProtection();
+                borrowed_key.info_code = nankai->info_code;
+                borrowed_key.information_type = mt43->information_type;
+                borrowed_key.report_month = nankai->report_month;
+                borrowed_key.report_day = nankai->report_day;
+                borrowed_key.report_hour = nankai->report_hour;
+                borrowed_key.report_minute = nankai->report_minute;
+                borrowed_key.report_classification = static_cast<uint8_t>(mt43->report_classification & 0x7u);
+                borrowed_dedup_key = internal::dedupEventKey(internal::dedupEventToken(
+                    borrowed_key.info_code, borrowed_key.information_type, borrowed_key.report_month,
+                    borrowed_key.report_day, borrowed_key.report_hour, borrowed_key.report_minute,
+                    borrowed_key.report_classification));
+                borrowed_text = nankai->aggregated_text_ptr;
+                borrowed_len = nankai->aggregated_len;
+                borrowed_output = true;
             }
 #endif
         }
@@ -69,7 +89,14 @@ bool Parser::feed(const uint8_t* data, size_t len, Message& out, uint32_t report
         len -= n;
     }
 #if AZARAC_ENABLE_NANKAI
-    _nankaiBuffers.clearEvictionProtection();
+    if (borrowed_output &&
+        !_nankaiBuffers.isCompleteAggregateForKey(borrowed_key, borrowed_text, borrowed_len)) {
+        // 誤った警報文を返すより、この一括呼び出しでは完成通知を落とす。取りこぼせない用途は feedUntilMessage() 側の契約。
+        // 通知していない情報を dedup 履歴へ残すと再送も抑止されるので、ここだけ巻き戻す。
+        _dedup.remove(borrowed_dedup_key);
+        out.valid = false;
+        return false;
+    }
 #endif
     // 成立しなかったときも、復号器が完成フレームを断った理由は 1 バイト版と同じく out で読めるようにする。
     if (!any) out.unsupported_reason = scratch.unsupported_reason;

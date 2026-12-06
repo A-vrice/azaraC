@@ -92,6 +92,9 @@ public:
     // 手順④' のとおり、どちらの場合も last-seen を更新する（情報有効時間は重複した場合にも更新され、最後に同情報を受信してから一定時間有効）。
     bool isDuplicate(const DedupKey& key, uint32_t now_ms, uint32_t window_ms);
 
+    // 通知できなかった情報だけを履歴から外し、再送時の通知を残す。
+    void remove(const DedupKey& key);
+
     void reset();
 
 private:
@@ -122,6 +125,8 @@ public:
     bool isDuplicate(const DedupKey& /*key*/, uint32_t /*now_ms*/, uint32_t /*window_ms*/) {
         return false;
     }
+
+    void remove(const DedupKey& /*key*/) {}
 
     void reset() {}
 };

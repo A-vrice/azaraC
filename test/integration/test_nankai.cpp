@@ -635,24 +635,6 @@ TEST_CASE("NankaiPageBuffer expiry") {
     }
 }
 
-TEST_CASE("NankaiPageBufferManager eviction protection also delays expiry") {
-    NankaiPageBufferManager manager;
-    const NankaiPageKey key = {1, 4, 10, 30, 15};
-    uint8_t text[18] = {'P', 0};
-    NankaiPageBuffer* completed = manager.addPage(key, 1, 1, text, 1000);
-    REQUIRE(completed != nullptr);
-
-    manager.protectEvictionForText(completed->aggregated_text);
-    manager.addPage({2, 4, 10, 30, 15}, 1, 1, text,
-                    1000 + NankaiPageBuffer::TIMEOUT_MS + 1);
-    CHECK(manager.getBuffer(key) != nullptr);
-
-    manager.clearEvictionProtection();
-    manager.addPage({3, 4, 10, 30, 15}, 1, 1, text,
-                    1000 + NankaiPageBuffer::TIMEOUT_MS + 2);
-    CHECK(manager.getBuffer(key) == nullptr);
-}
-
 #if AZARAC_ENABLE_DEDUP
 TEST_CASE("Nankai cancel: resends keep dedup anchored to the last receipt") {
     // Parser::postDecode と同様、完成済みバッファへの再送は本文を再出力せず dedup 履歴を更新する。

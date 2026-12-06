@@ -49,6 +49,18 @@ bool DedupFilter::isDuplicate(const DedupKey& key, uint32_t now_ms, uint32_t win
     return false;
 }
 
+void DedupFilter::remove(const DedupKey& key) {
+    const uint32_t content = key.packed() | VALID;
+    Entry* set = _ring[setIndexOf(content)];
+    for (uint8_t w = 0; w < DEDUP_WAYS; ++w) {
+        if (set[w].content == content) {
+            set[w].content = 0;
+            set[w].last_seen_ms = 0;
+            return;
+        }
+    }
+}
+
 void DedupFilter::reset() {
     for (uint16_t s = 0; s < DEDUP_SETS; ++s) {
         for (uint8_t w = 0; w < DEDUP_WAYS; ++w) {
