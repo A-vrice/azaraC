@@ -4,6 +4,13 @@
 
 namespace azaraC {
 
+#if AZARAC_ENABLE_NANKAI
+static uint32_t nankaiTextCrc(const char* text, uint16_t len) {
+    return internal::Decoder::crc24q(reinterpret_cast<const uint8_t*>(text),
+                                     static_cast<uint16_t>(len * 8));
+}
+#endif
+
 #if AZARAC_ENABLE_DEDUP || AZARAC_ENABLE_NANKAI
 namespace {
 // FreeRTOS のマルチコアでは getMillis() が数 ms 逆行し得る。この範囲は受信順序の揺らぎとして
@@ -56,6 +63,7 @@ bool Parser::feed(const uint8_t* data, size_t len, Message& out, uint32_t report
     internal::DedupKey borrowed_dedup_key{};
     const char* borrowed_text = nullptr;
     uint16_t borrowed_len = 0;
+    uint32_t borrowed_text_crc = 0;
     bool borrowed_output = false;
 #endif
     while (len > 0) {
@@ -81,6 +89,7 @@ bool Parser::feed(const uint8_t* data, size_t len, Message& out, uint32_t report
                     borrowed_key.report_classification));
                 borrowed_text = nankai->aggregated_text_ptr;
                 borrowed_len = nankai->aggregated_len;
+                borrowed_text_crc = nankaiTextCrc(borrowed_text, borrowed_len);
                 borrowed_output = true;
             }
 #endif
@@ -89,12 +98,15 @@ bool Parser::feed(const uint8_t* data, size_t len, Message& out, uint32_t report
         len -= n;
     }
 #if AZARAC_ENABLE_NANKAI
-    if (borrowed_output &&
-        !_nankaiBuffers.isCompleteAggregateForKey(borrowed_key, borrowed_text, borrowed_len)) {
+    const bool borrowed_still_valid = borrowed_output &&
+        _nankaiBuffers.isCompleteAggregateForKey(borrowed_key, borrowed_text, borrowed_len) &&
+        nankaiTextCrc(borrowed_text, borrowed_len) == borrowed_text_crc;
+    if (borrowed_output && !borrowed_still_valid) {
         // 同事象が別スロットで再完成していれば、最初の返却候補の参照先だけそちらへ張り替える。
         const internal::NankaiPageBuffer* rebound = _nankaiBuffers.findCompleteBuffer(borrowed_key);
         bool rebounded = false;
-        if (rebound && rebound->getTextLength() == borrowed_len) {
+        if (rebound && rebound->getTextLength() == borrowed_len &&
+            nankaiTextCrc(rebound->aggregated_text, borrowed_len) == borrowed_text_crc) {
             Mt43Data* out_mt43 = out.getMt43();
             NankaiData* out_nankai = out_mt43 ? out_mt43->getNankai() : nullptr;
             if (out_nankai) {

@@ -504,6 +504,42 @@ TEST_CASE("Nankai E2E: bulk feed rebinds output re-aggregated in another slot") 
 #endif
 
 #if AZARAC_NANKAI_BUFFERS >= 2
+TEST_CASE("Nankai E2E: bulk feed rejects a same-length different re-aggregate") {
+    azaraC::Parser parser;
+    azaraC::Message msg;
+    uint8_t bits[32];
+
+    auto nmeaPage = [&](uint8_t page, uint8_t total, uint8_t info_code,
+                        const uint8_t* text, uint8_t text_len, uint8_t minute) {
+        buildNankaiPage(page, total, info_code, text, text_len, bits,
+                        6, 15, 12, minute, 0, 2);
+        return makeNmeaQzqsm(58, bits);
+    };
+
+    for (uint8_t i = 0; i + 2 < azaraC::internal::NankaiPageBufferManager::MAX_BUFFERS; ++i) {
+        const uint8_t filler[] = {static_cast<uint8_t>('F'), static_cast<uint8_t>('0' + i)};
+        CHECK_FALSE(feedAll(parser, msg, nmeaPage(1, 2, static_cast<uint8_t>(8 + (i % 8)), filler,
+                                                   sizeof(filler), static_cast<uint8_t>(40 + (i / 8)))));
+    }
+    const uint8_t b1[] = {'B', '1'};
+    const uint8_t a1[] = {'A', '1'};
+    const uint8_t a2[] = {'A', '2'};
+    const uint8_t x2[] = {'X', '2'};
+    const uint8_t c1[] = {'C', '1'};
+    CHECK_FALSE(feedAll(parser, msg, nmeaPage(1, 2, 4, b1, sizeof(b1), 30)));
+    CHECK_FALSE(feedAll(parser, msg, nmeaPage(1, 2, 5, a1, sizeof(a1), 31)));
+
+    std::string bulk = nmeaPage(2, 2, 5, a2, sizeof(a2), 31);
+    bulk += nmeaPage(1, 2, 6, c1, sizeof(c1), 32);
+    bulk += nmeaPage(1, 2, 5, a1, sizeof(a1), 31);
+    bulk += nmeaPage(2, 2, 5, x2, sizeof(x2), 31);
+
+    CHECK_FALSE(parser.feed(reinterpret_cast<const uint8_t*>(bulk.data()), bulk.size(), msg, 0));
+    CHECK_FALSE(msg.valid);
+}
+#endif
+
+#if AZARAC_NANKAI_BUFFERS >= 2
 // 訓練の完成出力を返すために未完成の実警報を犠牲にしない。
 TEST_CASE("Nankai E2E: bulk feed keeps an in-progress real alert after training completes") {
     azaraC::Parser parser;
