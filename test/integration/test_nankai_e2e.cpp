@@ -410,9 +410,9 @@ TEST_CASE("Nankai E2E: copied Message keeps a borrowed pointer into Parser stora
     CHECK(std::string(copied->aggregated_text_ptr, copied->aggregated_len) != "FIRST-EVENT-TEXT");
 }
 
-// 一括 feed では、完成して返却候補になった集約バッファを同じ呼び出しの後続ページで再利用しない。
-// 返し終える前に本文が別事象へすり替わると、呼び出し側が true を見てすぐ JSON 化しても誤った警報文になる。
-TEST_CASE("Nankai E2E: bulk feed protects the returned aggregate text") {
+// 一括 feed では、完成して返却候補になった集約バッファを後続ページが通常どおり再利用し得る。
+// 誤った本文を返さないためその完成通知は落とすが、後続事象のページ受理は 1 バイト版と同じに保つ。
+TEST_CASE("Nankai E2E: bulk feed suppresses invalidated output and keeps later pages") {
     azaraC::Parser parser;
     azaraC::Message msg;
     uint8_t bits[32];
@@ -436,22 +436,75 @@ TEST_CASE("Nankai E2E: bulk feed protects the returned aggregate text") {
     CHECK_FALSE(feedAll(parser, msg, nmeaPage(1, 2, 5, a1, sizeof(a1), 30)));
 
     // A の最終ページで完成させ、その直後に別事象 C の最初のページを同じ一括入力へ入れる。
-    // 保護が無ければ完成直後の A が最優先で追い出され、C の本文で上書きされる。
+    // A は完成済みなので通常方針では最優先で追い出され、返却候補の本文は無効になる。
     std::string bulk = nmeaPage(2, 2, 5, a2, sizeof(a2), 30);
     const uint8_t c1[] = {'C', '1'};
     bulk += nmeaPage(1, 2, 6, c1, sizeof(c1), 31);
 
-    REQUIRE(parser.feed(reinterpret_cast<const uint8_t*>(bulk.data()), bulk.size(), msg, 0));
-    REQUIRE(msg.valid);
+    CHECK_FALSE(parser.feed(reinterpret_cast<const uint8_t*>(bulk.data()), bulk.size(), msg, 0));
+    CHECK_FALSE(msg.valid);
+
+    // C の最初のページは捨てられていないので、次の呼び出しの最終ページで完成する。
+    const uint8_t c2[] = {'C', '2'};
+    REQUIRE(feedAll(parser, msg, nmeaPage(2, 2, 6, c2, sizeof(c2), 31)));
     const azaraC::NankaiData* nankai = msg.getMt43()->getNankai();
     REQUIRE(nankai != nullptr);
     REQUIRE(nankai->is_aggregated);
-    CHECK(std::string(nankai->aggregated_text_ptr, nankai->aggregated_len) == "A1A2");
+    CHECK(std::string(nankai->aggregated_text_ptr, nankai->aggregated_len) == "C1C2");
 
-    StringPrint sp;
-    internal::JsonSerializer::serialize(msg, sp);
-    CHECK(sp.str().find("\"text_utf8\":\"A1A2\"") != std::string::npos);
+    // 抑制した A は通知済みとして残さないので、全ページの再送で改めて出力できる。
+    CHECK_FALSE(feedAll(parser, msg, nmeaPage(1, 2, 5, a1, sizeof(a1), 30)));
+    REQUIRE(feedAll(parser, msg, nmeaPage(2, 2, 5, a2, sizeof(a2), 30)));
+    nankai = msg.getMt43()->getNankai();
+    REQUIRE(nankai != nullptr);
+    REQUIRE(nankai->is_aggregated);
+    CHECK(std::string(nankai->aggregated_text_ptr, nankai->aggregated_len) == "A1A2");
 }
+
+#if AZARAC_NANKAI_BUFFERS >= 2
+// 訓練の完成出力を返すために未完成の実警報を犠牲にしない。
+TEST_CASE("Nankai E2E: bulk feed keeps an in-progress real alert after training completes") {
+    azaraC::Parser parser;
+    azaraC::Message msg;
+    uint8_t bits[32];
+
+    auto nmeaPage = [&](uint8_t page, uint8_t total, uint8_t info_code,
+                        const uint8_t* text, uint8_t text_len, uint8_t minute,
+                        uint8_t classification) {
+        buildNankaiPage(page, total, info_code, text, text_len, bits,
+                        /*rt_month=*/6, /*rt_day=*/15, /*rt_hour=*/12, minute,
+                        /*information_type=*/0, classification);
+        return makeNmeaQzqsm(58, bits);
+    };
+
+    const uint8_t r1[] = {'R', '1'};
+    const uint8_t r2[] = {'R', '2'};
+    const uint8_t t1[] = {'T', '1'};
+    const uint8_t t2[] = {'T', '2'};
+    const uint8_t c1[] = {'C', '1'};
+
+    // 2 より多い構成でも満杯にしてから、残りを未完成の実警報 R と未完成の訓練 T で埋める。
+    for (uint8_t i = 0; i + 2 < azaraC::internal::NankaiPageBufferManager::MAX_BUFFERS; ++i) {
+        const uint8_t filler[] = {static_cast<uint8_t>('F'), static_cast<uint8_t>('0' + i)};
+        CHECK_FALSE(feedAll(parser, msg, nmeaPage(1, 2, static_cast<uint8_t>(8 + (i % 8)), filler,
+                                                   sizeof(filler), static_cast<uint8_t>(40 + (i / 8)), 2)));
+    }
+    CHECK_FALSE(feedAll(parser, msg, nmeaPage(1, 2, 5, r1, sizeof(r1), 30, 2)));
+    CHECK_FALSE(feedAll(parser, msg, nmeaPage(1, 2, 6, t1, sizeof(t1), 31, 7)));
+
+    // T の完成直後に新規事象 C を入れる。通常方針では完成済み T が追い出され、未完成の R は残る。
+    std::string bulk = nmeaPage(2, 2, 6, t2, sizeof(t2), 31, 7);
+    bulk += nmeaPage(1, 2, 7, c1, sizeof(c1), 32, 2);
+    CHECK_FALSE(parser.feed(reinterpret_cast<const uint8_t*>(bulk.data()), bulk.size(), msg, 0));
+
+    // R の最初のページが残っているので、最終ページで完成する。
+    REQUIRE(feedAll(parser, msg, nmeaPage(2, 2, 5, r2, sizeof(r2), 30, 2)));
+    const azaraC::NankaiData* nankai = msg.getMt43()->getNankai();
+    REQUIRE(nankai != nullptr);
+    REQUIRE(nankai->is_aggregated);
+    CHECK(std::string(nankai->aggregated_text_ptr, nankai->aggregated_len) == "R1R2");
+}
+#endif
 
 // ページ別の本文長は最初の NUL まで。NankaiPageBuffer::compactText() と同じ手順。
 // 実電文の最終ページは送信中 NUL パッドなので、集約本文は ページ数 * TEXT_PER_PAGE より短くなる。
