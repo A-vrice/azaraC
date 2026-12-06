@@ -12,6 +12,7 @@ jobs:
     runs-on: ubuntu-latest
     # SARIF を code scanning へアップロードするためだけに security-events を付ける。
     permissions:
+      actions: read   # 過去の corpus を artifact から取得する
       contents: read
       security-events: write
     strategy:
@@ -43,3 +44,5 @@ jobs:
         with:
           sarif_file: cifuzz-sarif/results.sarif
           checkout_path: cifuzz-sarif
+          # address / undefined の2ジョブが同じ category で衝突しないようにする。
+          category: ${{ matrix.sanitizer }}
