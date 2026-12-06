@@ -127,10 +127,11 @@ bool sendJson(const azaraC::Message& msg) {
     return true;
 }
 
-// ステータスLED制御（active low）。既定では ESP32-C3 DevKitM-1（ARDUINO_ESP32C3_DEV）の
-// 内蔵 LED (GPIO8) だけを駆動する。GPIO8 は ESP32-C3 の strapping ピンで、他の C3 ボードでは
-// 別の用途に使われていることがあるため、ボード非依存の CONFIG_IDF_TARGET_ESP32C3 では駆動しない。
-// 配線に合わせて WIFI_CLIENT_STATUS_LED_PIN を定義すれば任意のボードで使える（-1 で無効）。
+// ステータスLED制御（active low）。既定では ESP32C3 Dev Module（DevKitM-1 など、
+// ARDUINO_ESP32C3_DEV）の内蔵 LED (GPIO8) を駆動する。GPIO8 は ESP32-C3 の strapping ピンで、
+// 他の C3 ボードでは別の用途に使われていることがあるため、ボード非依存の
+// CONFIG_IDF_TARGET_ESP32C3 では駆動しない。配線に合わせて WIFI_CLIENT_STATUS_LED_PIN を
+// 整数のピン番号で定義すれば任意のボードで使える（-1 で無効）。
 #ifndef WIFI_CLIENT_STATUS_LED_PIN
 #  if defined(ARDUINO_ESP32C3_DEV)
 #    define WIFI_CLIENT_STATUS_LED_PIN 8
