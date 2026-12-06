@@ -91,11 +91,30 @@ bool Parser::feed(const uint8_t* data, size_t len, Message& out, uint32_t report
 #if AZARAC_ENABLE_NANKAI
     if (borrowed_output &&
         !_nankaiBuffers.isCompleteAggregateForKey(borrowed_key, borrowed_text, borrowed_len)) {
-        // 誤った警報文を返すより、この一括呼び出しでは完成通知を落とす。取りこぼせない用途は feedUntilMessage() 側の契約。
-        // 通知していない情報を dedup 履歴へ残すと再送も抑止されるので、ここだけ巻き戻す。
-        _dedup.remove(borrowed_dedup_key);
-        out.valid = false;
-        return false;
+        // 同事象が別スロットで再完成していれば、最初の返却候補の参照先だけそちらへ張り替える。
+        const internal::NankaiPageBuffer* rebound = _nankaiBuffers.findCompleteBuffer(borrowed_key);
+        bool rebounded = false;
+        if (rebound && rebound->getTextLength() == borrowed_len) {
+            Mt43Data* out_mt43 = out.getMt43();
+            NankaiData* out_nankai = out_mt43 ? out_mt43->getNankai() : nullptr;
+            if (out_nankai) {
+                out_nankai->aggregated_text_ptr = rebound->aggregated_text;
+                out_nankai->aggregated_len = borrowed_len;
+                out_nankai->is_aggregated = true;
+                out_nankai->page = 1;
+                out_nankai->truncated = rebound->truncated;
+                out_nankai->total_page = rebound->original_total_pages;
+                rebounded = true;
+            }
+        }
+        if (!rebounded) {
+            // 誤った警報文を返すより、この一括呼び出しでは完成通知を落とす。取りこぼせない用途は feedUntilMessage() 側の契約。
+            // 未通知の完成状態が再送を重複として吸い込まないよう、集約と dedup 履歴を両方巻き戻す。
+            _nankaiBuffers.clearCompleteBuffer(borrowed_key);
+            _dedup.remove(borrowed_dedup_key);
+            out.valid = false;
+            return false;
+        }
     }
 #endif
     // 成立しなかったときも、復号器が完成フレームを断った理由は 1 バイト版と同じく out で読めるようにする。

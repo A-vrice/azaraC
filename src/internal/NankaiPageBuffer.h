@@ -362,6 +362,19 @@ public:
                _buffers[idx].isComplete() && _buffers[idx].getTextLength() == text_len;
     }
 
+    const NankaiPageBuffer* findCompleteBuffer(const NankaiPageKey& key) const {
+        const int8_t idx = findBuffer(key);
+        return idx >= 0 && _buffers[idx].isComplete() ? &_buffers[idx] : nullptr;
+    }
+
+    // 通知できなかった完成状態は、重複ページとして再送を吸い込まないように破棄する。
+    void clearCompleteBuffer(const NankaiPageKey& key) {
+        const int8_t idx = findBuffer(key);
+        if (idx >= 0 && _buffers[idx].isComplete()) {
+            _buffers[idx].clearAll();
+        }
+    }
+
     void clearAll() {
         for (uint8_t i = 0; i < MAX_BUFFERS; ++i) {
             _buffers[i].clearAll();
