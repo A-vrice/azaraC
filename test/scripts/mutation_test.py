@@ -337,12 +337,16 @@ def backup_path(path: Path) -> Path:
     return path.with_name(path.name + BACKUP_SUFFIX)
 
 
-def recover_stale_backup(path: Path) -> bool:
+def recover_stale_backup(path: Path, rel: str) -> bool:
     """前回が強制終了されて残ったバックアップを復元する。"""
     bp = backup_path(path)
     if not bp.exists():
         return False
     write_text(path, read_text(bp))
+    # バックアップを消す前に変異版の成果物を無効化する。
+    # 逆順だと、中断後に復旧の手がかりが無いまま変異コード入りの .o / テストバイナリが残り得る。
+    invalidate_object(rel)
+    invalidate_test_binary()
     bp.unlink()
     return True
 
@@ -565,9 +569,8 @@ def run_mutations(args, static_link):
     recovered = False
     for rel in LIB_SRCS:
         path = ROOT / rel
-        if path.exists() and recover_stale_backup(path):
+        if path.exists() and recover_stale_backup(path, rel):
             print(f"recovered stale mutant: {rel}", file=sys.stderr)
-            invalidate_object(rel)
             recovered = True
     if recovered:
         invalidate_test_binary()
@@ -714,12 +717,14 @@ def run_mutations(args, static_link):
                 completed = True
             finally:
                 write_text(path, original)
-                backup_path(path).unlink(missing_ok=True)
-                current["path"], current["original"] = None, None
+                # 完了した変異でも、秒精度のタイムスタンプでは復元時刻が前回ビルドと同じ秒になり、変異済みオブジェクトが次の変異へ混入することがある。
+                # バックアップを消す前に無効化し、中断後の起動時復旧でも同じ成果物が残らないようにする。
+                invalidate_object(rel)
                 if not completed:
                     # 変異済みオブジェクトやテストバイナリだけが残ると、後の手動実行が変異コードを走らせる。
-                    invalidate_object(rel)
                     invalidate_test_binary()
+                backup_path(path).unlink(missing_ok=True)
+                current["path"], current["original"] = None, None
 
             entry = {
                 "file": rel,

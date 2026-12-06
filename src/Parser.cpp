@@ -54,10 +54,23 @@ bool Parser::feed(const uint8_t* data, size_t len, Message& out, uint32_t report
         if (scratch.valid) {
             out = scratch;
             any = true;
+#if AZARAC_ENABLE_NANKAI
+            const Mt43Data* mt43 = scratch.getMt43();
+            const NankaiData* nankai = mt43 ? mt43->getNankai() : nullptr;
+            if (nankai && nankai->is_aggregated && nankai->aggregated_text_ptr) {
+                // 返却候補が参照する集約バッファを、この一括呼び出しの残りでは再利用・失効させない。
+                _nankaiBuffers.protectEvictionForText(nankai->aggregated_text_ptr);
+            } else {
+                _nankaiBuffers.clearEvictionProtection();
+            }
+#endif
         }
         data += n;
         len -= n;
     }
+#if AZARAC_ENABLE_NANKAI
+    _nankaiBuffers.clearEvictionProtection();
+#endif
     // 成立しなかったときも、復号器が完成フレームを断った理由は 1 バイト版と同じく out で読めるようにする。
     if (!any) out.unsupported_reason = scratch.unsupported_reason;
     return any;
@@ -149,10 +162,9 @@ bool Parser::postDecodeAt(const Message& decoded, Message& out, uint32_t identit
             if (aggregate == internal::NankaiAggregateResult::DuplicateComplete) {
                 // 完成済みイベントの再送。本文は再出力せず、dedup 履歴だけ更新する。
                 // 未完成ページの重複ではここへ来ない（完成通知を抑止しないため）。
-                // 履歴に無ければここで挿入されるのも意図的: 完成バッファが生きている間の再送を
-                // 以後も抑止するため。挿入しないと、バッファ失効後に全ページを再受信したとき
-                // 通常経路で改めて通知され得る。固定長表なので、この挿入で別の古い履歴が
-                // 押し出されることはある（AZARAC_DEDUP_WAYS=1 ではどの新規事象でも同じ）。
+                // AZARAC_ENABLE_DEDUP=1 では、履歴に無ければここで挿入するのも意図的: 完成バッファが生きている間の再送を以後も抑止するため。
+                // dedup 無効時は履歴を保持しないので、バッファ失効後に全ページを再受信すると通常経路で改めて通知される。
+                // 固定長表なので、この挿入で別の古い履歴が押し出されることはある（AZARAC_DEDUP_WAYS=1 ではどの新規事象でも同じ）。
                 (void)_dedup.isDuplicate(key, now_ms, window_ms);
                 out.clear();
                 return false;

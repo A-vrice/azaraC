@@ -1,6 +1,6 @@
 #pragma once
 // メッセージ本体: 整列済みバイトストレージ上のタグ付き union。コピーと破棄は placement-new と明示的デストラクタで行う。
-// payload の各型は trivially copyable のまま維持すること（Mt43Data::copyFrom がストレージを memcpy するため）。
+// payload の各型は trivially copyable のまま維持すること（Mt43Data / Mt44Data がストレージ上で値複製するため）。
 
 #if defined(__AVR__)
 #include "internal/avr_std/cstdint"

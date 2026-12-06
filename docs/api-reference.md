@@ -86,7 +86,7 @@ bool feed(const uint8_t* data, size_t len, Message& out, uint32_t report_unix = 
 1通以上成立したら `true` を返し、`out` には最後に成立した1通が残ります。成立した後に重複や43/44以外のMTのフレームが続いても、`out` は消えません。
 成立しなければ `false` を返し、`out.valid` は `false` です。`nullptr` または長さ 0 では診断用の `out.unsupported_reason` は変更しません。
 複数の電文が入っているバッファでは最後の1通以外を取りこぼすので、取りこぼしたくないときは `feedUntilMessage()` を使ってください。
-南海トラフ集約の `aggregated_text_ptr` は、同じ呼び出しの後続フレームで借用先のバッファが再利用されると無効になることがあります。
+南海トラフ集約の `aggregated_text_ptr` は、同じ呼び出し内では再利用・失効から保護されます。時計の世代変更や大きな後退では集約状態ごと破棄され得ます。
 
 ```cpp
 uint8_t buf[512];
@@ -233,7 +233,7 @@ JMA DC Reportメッセージのデータ構造です。
 | 12 | 台風情報 | `getTyphoon()` |
 | 14 | 海上警報 | `getMarine()` |
 
-繰り返し項目は原則として `entries[]` と `count` の組で持ちます。例外は `VolcanoData`（`local_govs[]` と `lg_count`）、`AshFallData`（`entries_time[]` / `entries_code[]` / `entries_lg[]` の並行配列と `count`）、`EewData`（`region_bitmap` と `regionCount()` / `regionAt()`）です。`HypocenterData` と `NankaiData` に繰り返し項目はありません。
+繰り返し項目は原則として `entries[]` と `count` の組で持ちます。例外は `EewData`（`notification[]` と `notification_count`、および `region_bitmap` と `regionCount()` / `regionAt()`）、`HypocenterData`（`notification[]` と `notification_count`）、`TsunamiData`（`entries[]` に加えて `notification[]` と `notification_count`）、`VolcanoData`（`local_govs[]` と `lg_count`）、`AshFallData`（`entries_time[]` / `entries_code[]` / `entries_lg[]` の並行配列と `count`）です。`NankaiData` に繰り返し項目はありません。
 
 ```cpp
 const SeismicData* s = mt43->getSeismic();

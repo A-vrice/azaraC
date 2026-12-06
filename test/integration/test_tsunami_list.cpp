@@ -109,6 +109,8 @@ TEST_CASE("Tsunami notifications: Co_1..Co_3 decoded and serialized") {
 #if (AZARAC_ENABLE_EEW || AZARAC_ENABLE_HYPOCENTER || AZARAC_TSUNAMI_NOTIFICATION_LABELS) && \
     (AZARAC_LANG_JA || AZARAC_LANG_EN)
     CHECK(s.find("\"label\":null") == std::string::npos);
+#else
+    CHECK(s.find("\"label\":null") != std::string::npos);
 #endif
 }
 #endif // AZARAC_ENABLE_TSUNAMI

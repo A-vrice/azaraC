@@ -105,6 +105,7 @@ struct NankaiPageBuffer {
     uint8_t received_count = 0;         // 1B — 受信したページ数
     bool truncated : 1;                 // 1b — total_pages > MAX_PAGES のとき true
     bool compacted : 1;                 // 1b — compactText() がページを詰めた後 true（getTextLength の読み方を切り替える）
+    bool eviction_protected : 1;        // 1b — bulk feed が返す本文を持つ間だけ追い出し・失効を止める
     // aggregated_text はオフセット 24 (host) / 23 (AVR) — char の境界は 1 なのでその前にパディングが無い
     char aggregated_text[MAX_PAGES * TEXT_PER_PAGE + 1];
 
@@ -237,6 +238,7 @@ struct NankaiPageBuffer {
         last_update_ms = 0;
         truncated = false;
         compacted = false;
+        eviction_protected = false;
         memset(aggregated_text, 0, sizeof(aggregated_text));
     }
 
@@ -353,6 +355,21 @@ public:
         return (idx >= 0) ? &_buffers[idx] : nullptr;
     }
 
+    // bulk feed が返却候補にしている集約本文のバッファを、同じ呼び出しの間だけ追い出し対象から外す。
+    // text_start は processNankaiAggregation() が aggregated_text_ptr に入れる先頭アドレスなので、完全一致で十分。
+    void protectEvictionForText(const char* text_start) {
+        for (uint8_t i = 0; i < MAX_BUFFERS; ++i) {
+            _buffers[i].eviction_protected =
+                !_buffers[i].isEmpty() && _buffers[i].aggregated_text == text_start;
+        }
+    }
+
+    void clearEvictionProtection() {
+        for (uint8_t i = 0; i < MAX_BUFFERS; ++i) {
+            _buffers[i].eviction_protected = false;
+        }
+    }
+
     void clearAll() {
         for (uint8_t i = 0; i < MAX_BUFFERS; ++i) {
             _buffers[i].clearAll();
@@ -405,6 +422,9 @@ private:
         int8_t oldest_incomplete = -1;
 
         for (uint8_t i = 0; i < MAX_BUFFERS; ++i) {
+            if (_buffers[i].eviction_protected) {
+                continue;
+            }
             if (training_only && _buffers[i].key.report_classification != 7) {
                 continue;
             }
@@ -425,7 +445,8 @@ private:
 
     void expireBuffers(uint64_t current_ms) {
         for (uint8_t i = 0; i < MAX_BUFFERS; ++i) {
-            if (!_buffers[i].isEmpty() && _buffers[i].isExpired(current_ms)) {
+            if (!_buffers[i].isEmpty() && !_buffers[i].eviction_protected &&
+                _buffers[i].isExpired(current_ms)) {
                 _buffers[i].clearAll();
             }
         }
