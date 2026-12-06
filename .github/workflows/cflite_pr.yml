@@ -47,5 +47,6 @@ jobs:
         with:
           sarif_file: cifuzz-sarif/results.sarif
           checkout_path: cifuzz-sarif
-          # address / undefined の2ジョブが同じ category で衝突しないようにする。
-          category: ${{ matrix.sanitizer }}
+          # code scanning の category はツール単位で照合されるため、
+          # matrix だけでなくワークフローも含めて batch 側と衝突させない。
+          category: cflite-pr-${{ matrix.sanitizer }}
