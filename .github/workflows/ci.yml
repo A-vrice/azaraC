@@ -73,6 +73,9 @@ jobs:
       - name: Build & run (JA-only and EN-only language configs)
         run: make -C test run-lang-defaults
 
+      - name: Build & run (both languages disabled)
+        run: make -C test run-lang-off
+
       - name: Build & run (tsunami notification labels disabled)
         run: make -C test run-tsunami-labels-off
 

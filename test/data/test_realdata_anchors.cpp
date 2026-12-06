@@ -72,8 +72,10 @@ TEST_CASE("Realdata anchor: Tsunami notifications (azarashi)") {
         CHECK(t->entries[i].region_code == expected_regions[i]);
     }
 
-#if (AZARAC_ENABLE_EEW || AZARAC_ENABLE_HYPOCENTER || AZARAC_TSUNAMI_NOTIFICATION_LABELS)
-    // 表が有効な構成（非 AVR 既定、または EEW/震源有効）ではラベルが解決する。
+#if (AZARAC_ENABLE_EEW || AZARAC_ENABLE_HYPOCENTER || AZARAC_TSUNAMI_NOTIFICATION_LABELS) && \
+    (AZARAC_LANG_JA || AZARAC_LANG_EN)
+    // 表が有効でラベル言語が1つの構成（非 AVR 既定、または EEW/震源有効）ではラベルが解決する。
+    // 両言語無効では表自体が無く label は null になる。
     StringPrint sp;
     internal::JsonSerializer::serialize(msg, sp);
     const std::string& s = sp.str();
