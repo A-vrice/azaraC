@@ -462,6 +462,48 @@ TEST_CASE("Nankai E2E: bulk feed suppresses invalidated output and keeps later p
 }
 
 #if AZARAC_NANKAI_BUFFERS >= 2
+TEST_CASE("Nankai E2E: bulk feed rebinds output re-aggregated in another slot") {
+    azaraC::Parser parser;
+    azaraC::Message msg;
+    uint8_t bits[32];
+
+    auto nmeaPage = [&](uint8_t page, uint8_t total, uint8_t info_code,
+                        const uint8_t* text, uint8_t text_len, uint8_t minute) {
+        buildNankaiPage(page, total, info_code, text, text_len, bits,
+                        /*rt_month=*/6, /*rt_day=*/15, /*rt_hour=*/12, minute,
+                        /*information_type=*/0, /*report_classification=*/2);
+        return makeNmeaQzqsm(58, bits);
+    };
+
+    // 2 より多い構成でも満杯にし、残りを未完成の B と A の最初のページで埋める。
+    for (uint8_t i = 0; i + 2 < azaraC::internal::NankaiPageBufferManager::MAX_BUFFERS; ++i) {
+        const uint8_t filler[] = {static_cast<uint8_t>('F'), static_cast<uint8_t>('0' + i)};
+        CHECK_FALSE(feedAll(parser, msg, nmeaPage(1, 2, static_cast<uint8_t>(8 + (i % 8)), filler,
+                                                   sizeof(filler), static_cast<uint8_t>(40 + (i / 8)))));
+    }
+    const uint8_t b1[] = {'B', '1'};
+    const uint8_t a1[] = {'A', '1'};
+    const uint8_t a2[] = {'A', '2'};
+    const uint8_t c1[] = {'C', '1'};
+    CHECK_FALSE(feedAll(parser, msg, nmeaPage(1, 2, 4, b1, sizeof(b1), 30)));
+    CHECK_FALSE(feedAll(parser, msg, nmeaPage(1, 2, 5, a1, sizeof(a1), 31)));
+
+    // A が完成した直後に C がそのスロットを使い、再送された A は別スロットで再完成する。
+    std::string bulk = nmeaPage(2, 2, 5, a2, sizeof(a2), 31);
+    bulk += nmeaPage(1, 2, 6, c1, sizeof(c1), 32);
+    bulk += nmeaPage(1, 2, 5, a1, sizeof(a1), 31);
+    bulk += nmeaPage(2, 2, 5, a2, sizeof(a2), 31);
+
+    REQUIRE(parser.feed(reinterpret_cast<const uint8_t*>(bulk.data()), bulk.size(), msg, 0));
+    REQUIRE(msg.valid);
+    const azaraC::NankaiData* nankai = msg.getMt43()->getNankai();
+    REQUIRE(nankai != nullptr);
+    REQUIRE(nankai->is_aggregated);
+    CHECK(std::string(nankai->aggregated_text_ptr, nankai->aggregated_len) == "A1A2");
+}
+#endif
+
+#if AZARAC_NANKAI_BUFFERS >= 2
 // 訓練の完成出力を返すために未完成の実警報を犠牲にしない。
 TEST_CASE("Nankai E2E: bulk feed keeps an in-progress real alert after training completes") {
     azaraC::Parser parser;
