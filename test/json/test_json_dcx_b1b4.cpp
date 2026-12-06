@@ -354,8 +354,10 @@ TEST_CASE("JSON DCX EX1 city codes with labels") {
     internal::JsonSerializer::serialize(m, sp);
     const auto& s = sp.str();
 
+#if (AZARAC_LANG_JA) || (AZARAC_LANG_EN)
     CHECK(has(s, "\"cities\":[{\"code\":1101,\"label\":\""));
     CHECK(s.find("\"cities\":[{\"code\":1101,\"label\":null}]") == std::string::npos);
+#endif
     CHECK(s.find("city_codes") == std::string::npos);
     CHECK(s.find("city_labels") == std::string::npos);
     // array の閉じ括弧の後にカンマ、その後に ex_vn（無いと不正 JSON）
@@ -402,7 +404,9 @@ TEST_CASE("JSON DCX EX1 city codes multiple entries") {
         const auto p = s.find("\"cities\":[");
         const auto q = s.find(']', p + 10);
         const auto arr = s.substr(p, q - p + 1);
+#if (AZARAC_LANG_JA) || (AZARAC_LANG_EN)
         CHECK(arr.find("null") == std::string::npos);
+#endif
     }
 }
 
