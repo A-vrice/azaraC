@@ -83,6 +83,13 @@ TEST_CASE("Realdata anchor: Tsunami notifications (azarashi)") {
     CHECK(s.find("津波警報") != std::string::npos);
 #endif
     CHECK(s.find("\"label\":null") == std::string::npos);
+#else
+    // 両言語無効では全ラベルが null。キーは残るので欠落は許さず、日本語ラベルの漏れも見る。
+    StringPrint sp;
+    internal::JsonSerializer::serialize(msg, sp);
+    const std::string& s = sp.str();
+    CHECK(s.find("\"label\":null") != std::string::npos);
+    CHECK(s.find("津波警報") == std::string::npos);
 #endif // EEW || HYPOCENTER || AZARAC_TSUNAMI_NOTIFICATION_LABELS
 }
 #endif // AZARAC_ENABLE_TSUNAMI
