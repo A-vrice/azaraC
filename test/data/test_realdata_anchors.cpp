@@ -84,12 +84,16 @@ TEST_CASE("Realdata anchor: Tsunami notifications (azarashi)") {
 #endif
     CHECK(s.find("\"label\":null") == std::string::npos);
 #else
-    // 両言語無効では全ラベルが null。キーは残るので欠落は許さず、日本語ラベルの漏れも見る。
+    // 通知ラベルが無効な構成では label は null。キーは残るので欠落は許さない。
     StringPrint sp;
     internal::JsonSerializer::serialize(msg, sp);
     const std::string& s = sp.str();
     CHECK(s.find("\"label\":null") != std::string::npos);
+#if !(AZARAC_LANG_JA) && !(AZARAC_LANG_EN)
+    // 言語が有効な構成（通知ラベルだけ無効）では他の日本語ラベルは正当に出る。
+    // 漏れ検査は両言語無効のときだけ行う。
     CHECK(s.find("津波警報") == std::string::npos);
+#endif
 #endif // EEW || HYPOCENTER || AZARAC_TSUNAMI_NOTIFICATION_LABELS
 }
 #endif // AZARAC_ENABLE_TSUNAMI
