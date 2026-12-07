@@ -357,6 +357,8 @@ TEST_CASE("JSON DCX EX1 city codes with labels") {
 #if (AZARAC_LANG_JA) || (AZARAC_LANG_EN)
     CHECK(has(s, "\"cities\":[{\"code\":1101,\"label\":\""));
     CHECK(s.find("\"cities\":[{\"code\":1101,\"label\":null}]") == std::string::npos);
+#else
+    CHECK(hasField(s, "\"cities\":[{\"code\":1101,\"label\":null}]"));
 #endif
     CHECK(s.find("city_codes") == std::string::npos);
     CHECK(s.find("city_labels") == std::string::npos);
@@ -406,6 +408,15 @@ TEST_CASE("JSON DCX EX1 city codes multiple entries") {
         const auto arr = s.substr(p, q - p + 1);
 #if (AZARAC_LANG_JA) || (AZARAC_LANG_EN)
         CHECK(arr.find("null") == std::string::npos);
+#else
+        // 3 件すべてがラベルなし（キーは存在し null）であること。
+        CHECK(arr.find("\"label\":\"") == std::string::npos);
+        size_t null_count = 0;
+        for (size_t at = arr.find("\"label\":null"); at != std::string::npos;
+             at = arr.find("\"label\":null", at + 1)) {
+            ++null_count;
+        }
+        CHECK(null_count == 3);
 #endif
     }
 }
