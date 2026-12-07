@@ -127,11 +127,17 @@ private:
 // キーごと欠落した場合は仕様違反（キーは常に出力する）なので false を返す。
 inline bool jsonFieldIsNull(const std::string& s, const std::string& key) {
     const std::string kv = "\"" + key + "\":null";
-    const size_t pos = s.find(kv);
-    if (pos == std::string::npos) return false;
-    const size_t end = pos + kv.size();
-    return end >= s.size() || s[end] == ',' || s[end] == '}' || s[end] == ']' ||
-           s[end] == '\n' || s[end] == ' ';
+    size_t pos = 0;
+    while ((pos = s.find(kv, pos)) != std::string::npos) {
+        const bool start_ok = pos > 0 && (s[pos - 1] == '{' || s[pos - 1] == ',' ||
+                                          s[pos - 1] == '\n' || s[pos - 1] == ' ');
+        const size_t end = pos + kv.size();
+        const bool end_ok = end >= s.size() || s[end] == ',' || s[end] == '}' ||
+                            s[end] == ']' || s[end] == '\n' || s[end] == ' ';
+        if (start_ok && end_ok) return true;
+        ++pos;
+    }
+    return false;
 }
 
 #endif // AZARAC_TEST_JSONCHECK_H
