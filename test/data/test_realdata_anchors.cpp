@@ -83,6 +83,28 @@ TEST_CASE("Realdata anchor: Tsunami notifications (azarashi)") {
     CHECK(s.find("津波警報") != std::string::npos);
 #endif
     CHECK(s.find("\"label\":null") == std::string::npos);
+#else
+    // 通知ラベルが無効な構成では3件すべての label が null になり、キーも欠落しない。
+    StringPrint sp;
+    internal::JsonSerializer::serialize(msg, sp);
+    const std::string& s = sp.str();
+    const auto p = s.find("\"notifications\":[");
+    REQUIRE(p != std::string::npos);
+    const auto q = s.find(']', p + 17);
+    REQUIRE(q != std::string::npos);
+    const auto arr = s.substr(p, q - p + 1);
+    CHECK(arr.find("\"label\":\"") == std::string::npos);
+    size_t null_count = 0;
+    for (size_t at = arr.find("\"label\":null"); at != std::string::npos;
+         at = arr.find("\"label\":null", at + 1)) {
+        ++null_count;
+    }
+    CHECK(null_count == 3);
+#if !(AZARAC_LANG_JA) && !(AZARAC_LANG_EN)
+    // 言語が有効な構成（通知ラベルだけ無効）では他の日本語ラベルは正当に出る。
+    // 漏れ検査は両言語無効のときだけ行う。
+    CHECK(s.find("津波警報") == std::string::npos);
+#endif
 #endif // EEW || HYPOCENTER || AZARAC_TSUNAMI_NOTIFICATION_LABELS
 }
 #endif // AZARAC_ENABLE_TSUNAMI
