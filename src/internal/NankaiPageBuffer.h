@@ -281,7 +281,7 @@ static_assert(sizeof(NankaiPageBuffer) == 100, "NankaiPageBuffer AVR preset layo
 static_assert(offsetof(NankaiPageBuffer, aggregated_text) == 27, "aggregated_text AVR preset offset");
 #endif
 
-// 複数のページバッファを bitmap 追跡 + LRU 追い出しで管理する。バッファ数 = AZARAC_NANKAI_BUFFERS（azaraC_config.h）。
+// 複数のページバッファを bitmap 追跡と追い出し（訓練優先・完成済み優先・最古、同値は先頭スロット）で管理する。バッファ数 = AZARAC_NANKAI_BUFFERS（azaraC_config.h）。
 
 static_assert(AZARAC_NANKAI_BUFFERS > 0 && AZARAC_NANKAI_BUFFERS <= 32,
               "AZARAC_NANKAI_BUFFERS must be in range 1-32");
