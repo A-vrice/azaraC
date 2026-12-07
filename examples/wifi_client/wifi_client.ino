@@ -97,6 +97,7 @@ public:
     WiFiClient& client;
     bool failed = false;
     explicit WifiPrint(WiFiClient& c) : client(c) {}
+    using Print::write;
     size_t write(uint8_t c) override {
         size_t n = client.write(c);
         if (n != 1) failed = true;
