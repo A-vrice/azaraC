@@ -211,8 +211,8 @@ run-lang-defaults:
 	$(MAKE) -B CXXFLAGS_EXTRA="-DAZARAC_LANG_JA=1 -DAZARAC_LANG_EN=0" run; s2=$$?; \
 	$(MAKE) clean; [ $$s1 -eq 0 ] && [ $$s2 -eq 0 ]
 
-# 両言語無効（ラベル表なし）構成の検証。LBL() は "" になり、ラベルは null か欠落になる。
-# 値の一致を見るラベル検証は hasLabel が「null か欠落」を見る経路に切り替わる。
+# 両言語無効、すなわちラベル表なし構成の検証。LBL() は "" になり、ラベル値は null になる。
+# 値の一致を見るラベル検証は hasLabel が「キーが存在し null」を見る経路に切り替わる。
 run-lang-off:
 	$(MAKE) -B CXXFLAGS_EXTRA="-DAZARAC_LANG_JA=0 -DAZARAC_LANG_EN=0" run; status=$$?; $(MAKE) clean; exit $$status
 

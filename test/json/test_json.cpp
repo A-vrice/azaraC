@@ -314,6 +314,8 @@ TEST_CASE("JSON Serialization: MT=44 DCX J-Alert") {
                              + LBL("沖縄県", "Okinawa Prefecture") + "\""));
 #else
     CHECK(hasField(s, "\"prefectures\":[{\"position\":47,\"label\":null}"));
+    CHECK(hasField(s, "\"position\":46,\"label\":null"));
+    CHECK(hasField(s, "\"position\":45,\"label\":null"));
     CHECK(s.find("\"label\":\"") == std::string::npos);
 #endif
     CHECK(hasField(s, "\"position\":46"));
@@ -503,6 +505,7 @@ TEST_CASE("JSON Serialization: MT=43 EEW") {
     CHECK(has(s, std::string("\"code\":1,\"label\":\"") + LBL("北海道道央", "Central Area of Hokkaido (Do'o)") + "\""));
 #else
     CHECK(hasField(s, "\"code\":1,\"label\":null"));
+    CHECK(hasField(s, "\"code\":12,\"label\":null"));
     CHECK(s.find("\"label\":\"") == std::string::npos);
 #endif
     CHECK(has(s,"\"data\":{"));
@@ -973,6 +976,8 @@ TEST_CASE("JSON Serialization: MT=43 Ash Fall") {
     CHECK(has(s, std::string("\"warning_code\":2,\"warning_code_label\":\"") + LBL("やや多量の降灰", "Moderate ash fall") + "\""));
 #else
     CHECK(hasField(s, "\"warning_code\":2,\"warning_code_label\":null"));
+    CHECK(hasField(s, "\"local_gov\":1100000,\"local_gov_label\":null"));
+    CHECK(hasField(s, "\"local_gov\":1200000,\"local_gov_label\":null"));
 #endif
     CHECK(has(s, "\"local_gov\":1100000,\"local_gov_label\":"));
     CHECK(has(s, "\"local_gov\":1200000,\"local_gov_label\":"));
