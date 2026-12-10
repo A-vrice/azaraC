@@ -46,10 +46,23 @@ bool UbxFramer::feed(uint8_t b, Frame& out) {
         _len |= (uint16_t)b << 8;
         _ck_a += b; _ck_b += _ck_a;
         _pos = 0;
-        _st = (_len > 0 && _len <= 44u && _len <= sizeof(_buf)) ? St::PAYLOAD : (b == 0xB5 ? St::SYNC2 : St::SYNC1);
+        if (_len > 0 && _len <= sizeof(_buf)) {
+            _st = St::PAYLOAD;
+        } else if (_len > sizeof(_buf) && _len <= kMaxSkipPayloadLen) {
+            // 45..128 B の対象外 UBX（GPS 10-word SFRBX = 48 B 等）は _buf に書かずに読み捨て、
+            // ペイロード内の 0xB5 0x62 で誤同期して直後の L1S フレームを壊さないようにする。
+            _st = St::SKIP_PAYLOAD;
+        } else {
+            _st = (b == 0xB5) ? St::SYNC2 : St::SYNC1;
+        }
         break;
     case St::PAYLOAD:
         _buf[_pos++] = b;
+        _ck_a += b; _ck_b += _ck_a;
+        if (_pos >= _len) _st = St::CK_A;
+        break;
+    case St::SKIP_PAYLOAD:
+        ++_pos;
         _ck_a += b; _ck_b += _ck_a;
         if (_pos >= _len) _st = St::CK_A;
         break;
@@ -61,6 +74,7 @@ bool UbxFramer::feed(uint8_t b, Frame& out) {
         _st = St::SYNC1;
         // b は次フレームの同期候補にもなる: どの拒否でも 0xB5 の候補を残す
         if (b != _ck_b) { if (b == 0xB5) _st = St::SYNC2; return false; }
+        if (_len > sizeof(_buf)) { if (b == 0xB5) _st = St::SYNC2; return false; }
         // class=0x02 id=0x13 = RXM-SFRBX
         if (_class != 0x02 || _id != 0x13) { if (b == 0xB5) _st = St::SYNC2; return false; }
         if (!parse(out)) { if (b == 0xB5) _st = St::SYNC2; return false; }

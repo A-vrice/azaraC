@@ -15,8 +15,9 @@ public:
 private:
     enum class St : uint8_t {
         SYNC1, SYNC2, CLASS, ID,
-        LEN_L, LEN_H, PAYLOAD, CK_A, CK_B
+        LEN_L, LEN_H, PAYLOAD, SKIP_PAYLOAD, CK_A, CK_B
     };
+    static constexpr uint16_t kMaxSkipPayloadLen = 128;
 
     St      _st    = St::SYNC1;
     uint8_t _class = 0;
