@@ -652,14 +652,16 @@ setFrameBits(bits, 226, 24, crc);   // 226..249 bit に CRC を置く
 | `AZARAC_LANG_JA` | 1 | 日本語ラベルを有効化 |
 | `AZARAC_LANG_EN` | 0 | 英語ラベルを有効化 |
 
-両方1のときは日本語を優先し、日本語の表が無い項目だけ英語になります。ラベルがJSONにどう出るか（`_label_en` の併記、欠けたときの `null`、センチネルの扱い）は [JSON出力仕様](json-formats.md) の「ラベルの言語選択」を参照してください。
+両方1のときは日本語を優先し、日本語の表が無い項目だけ英語になります。
+ただし配列要素の汎用キーである `notifications[].label`、`regions[].label`、`prefectures[].label`、`cities[].label`、`local_govs[].label`、`entries[].region_label` は、両言語を有効にしても `_label_en` を併記せず `AZARAC_LANG_JA` 優先の単一出力になります。
+南海トラフの `info_code_label` は日本語専用の表のみを持つため、`AZARAC_LANG_JA=0` の構成では `null` になります。
+ラベルがJSONにどう出るかは [JSON出力仕様](json-formats.md) の「ラベルの言語選択」を参照してください。
 
 ### 受信ポリシー
 
-| マクロ | デフォルト | 説明 |
-|-------|-----------|------|
-| `AZARAC_ENABLE_DEDUP` | 1 | 0 では dedup 履歴を持たず、再放送を dedup では抑止しない。南海トラフのページ集約・受信済みページの抑止は残る（下記）。`AZARAC_DEDUP_*` は未使用となり、履歴の RAM（既定でホスト 4 KB / AVR 512 B）を削減 |
-| `AZARAC_NMEA_STRICT_SVID` | 0 | `$QZQSM` の衛星 ID 受理範囲。0: 2 桁の 00–63、1: 53–63（PRN 181–191）、2: 仕様表の 55/56/57/58/61 のみ。0–2 以外はコンパイルエラー |
+| マクロ | 既定 | 説明 |
+|---|---|---|
+| `AZARAC_NMEA_STRICT_SVID` | 0 | `$QZQSM` の衛星 ID 受理範囲。0: 2 桁の 00–63、1: 53–63（PRN 181–191）、2: 仕様表の 55/56/57/58/61 のみ。0–2 以外は `#error` でコンパイルエラー |
 | `AZARAC_NMEA_REJECT_NONZERO_PADDING` | 0 | 0: bit 250–255 の詰め物をマスクして受理、1: 非 0 なら拒否。63 桁 / 64 桁の両方の hex 表現に適用。CRC 被覆外の領域で、既定は実機互換を優先 |
 
 重複排除を無効にしても CRC 検査や南海トラフのページ集約は残り、すべてのバイトや未完成ページが出力されるわけではありません。
@@ -696,13 +698,12 @@ DCRのカテゴリマクロ（12個）を0にすると、定義テーブルだ�
 | マクロ | 既定 | 説明 |
 |---|---|---|
 | `AZARAC_NANKAI_MAX_PAGES` | 63（AVR: 4） | 南海トラフ1電文あたりの最大ページ数（仕様上の最大も63） |
-| `AZARAC_NANKAI_BUFFERS` | 2（AVR: 1） | 同時に追跡できる南海トラフ事象の数。訓練（Rc=7）と実警報（Rc=2）の同時進行に2必要 |
+| `AZARAC_NANKAI_BUFFERS` | 2（AVR: 1） | 同時に追跡できる南海トラフ事象の数。訓練（Rc=7）と実警報（Rc=2）の同時進行には2個必要で、RAMはホストで1個あたり約1.2 KB（`MAX_PAGES=63` 時）増える。RAMを優先する場合は1を指定する |
+| `AZARAC_AVR_LARGE_FLASH` | 0 | `__AVR__` で1にすると `AZARAC_ENABLE_DCX_CAMF` の既定値が1になる。64 KiB超のFlashを持つAVRボードでDCX/CAMFを有効化する際に使う |
 | `AZARAC_TSUNAMI_NOTIFICATION_LABELS` | 非AVR: 1（= `AZARAC_ENABLE_TSUNAMI`）/ AVR: 0 | 津波カテゴリだけで通知ラベルの表を有効にする。表はJA約5.8 KB / EN約5.2 KBでEEW/震源と共有され、EEWか震源が有効なら0でもラベルは出る。AVRで1にすると `AZARAC_FLASH_BUF_SIZE` が640 Bになる（Unoでは+576 B SRAM）。EEW/震源/このマクロが全て無効な構成ではコードのみで `label` は `null` |
 | `AZARAC_FLASH_BUF_SIZE` | AVR: カテゴリ連鎖（既定64）/ 非AVR: 800 | ラベル引き当て用の共有RAMバッファ（バイト）。AVRでは有効カテゴリに応じて64 / 80 / 96 / 540 / 640 / 800に自動選択され（津波通知ラベルが有効なら640）、有効なカテゴリの最長ラベルを必ず収める（`make -C test bench` の `FLASH_BUF_OK` ゲート）。64未満は `static_assert` で拒否。非AVRでも分割ラベルの連結と長さ取得に使う。切り詰め位置がUTF-8の途中なら、不完全な末尾を捨てて境界まで戻す |
 | `AZARAC_DEDUP_MT44_MAX_WINDOW_MS` | 300000 | MT=44の情報有効時間（ms）の上限。`__AVR__` のみ定義され、常にA8由来の窓（最短6時間）を置き換える。ホストは上限を設けずA8の窓をそのまま使う |
-| `AZARAC_NMEA_STRICT_SVID` | 0 | `$QZQSM` のSatellite ID検証。0 = 00–63を受理（実機互換）/ 1 = 53–63（PRN 181–191）/ 2 = 仕様表の55/56/57/58/61のみ。0–2以外はその場で `#error` |
-| `AZARAC_NMEA_REJECT_NONZERO_PADDING` | 0 | 1でフレームbit 250–255（仕様上 `00`）が非0のNMEA電文を拒否する。既定はマスクして受理（CRC被覆域の外なので、警報を落とさない方を優先） |
-| `AZARAC_KEY_BUF_SIZE` | 36 | AVRでJSONのキーと固定値リテラルをFlashから書き出すときの、スタック上の一時バッファのバイト数。最長はキーの35 Bで、収まらないリテラルは `JsonKey` の生成時に `static_assert` でコンパイルエラーになる。非AVRでは使われない |
+| `AZARAC_KEY_BUF_SIZE` | 36 | AVRでJSONのキーと固定値リテラルをFlashから書き出すときの、スタック上の一時バッファのバイト数。最長はキーの35 Bで、収まらないリテラルは `JsonKey` の生成時に `static_assert` でコンパイルエラーになる。非AVRではコピーは起きないが、長さの `static_assert` 検査には使われる |
 
 AVRプリセット: `__AVR__` では `azaraC_config.h` のプリセットが効き、有効カテゴリはボードによらずSEISMIC/TSUNAMIのみになります。他の10カテゴリは大容量ボードでも既定は無効です（全部有効にすると、256 KBのボードでもユーザーのコードを置く余地がほぼ残りません）。DCX/CAMFはオプトインで、`AZARAC_AVR_LARGE_FLASH=1` または `AZARAC_ENABLE_DCX_CAMF=1` で有効になります。プリセットの値とメモリ要件は [アーキテクチャ](architecture.md#メモリ設計) を参照してください。
 AVRツールチェーンはlibstdc++ を含まないため、`src/internal/avr_std/` の最小シムが自動で適用され、APIは他のアーキテクチャと揃います。64 KiBを超えるFlashを持つAVRでのPROGMEMの扱いは [開発者ガイド](developer-guide.md) の「AVR開発」を参照してください。

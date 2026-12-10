@@ -31,6 +31,14 @@ git clone https://github.com/A-vrice/azaraC \
   <PROJECT_DIR>/.pio/libdeps/<TARGET_BOARD>/azaraC
 ```
 
+### C++17 の有効化
+
+本ライブラリは C++17 必須です。ESP32 や RP2040 など近年のコアは既定で C++17 以降ですが、`arduino:avr` コアの既定は `-std=gnu++11` のためビルド設定の追加が必要です。
+
+- PlatformIO: `build_unflags = -std=gnu++11` と `build_flags = -std=gnu++17` を指定します。設定例は [platformio.ini.example](../platformio.ini.example) を参照してください。
+- arduino-cli: `--build-property compiler.cpp.extra_flags=-std=gnu++17` を渡します。
+- Arduino IDE: 対象コアの `platform.txt` と同じフォルダに `platform.local.txt` を作成し、`compiler.cpp.extra_flags=-std=gnu++17` を記述して IDE を再起動します。
+
 ## クイックスタート
 
 ライブラリ側でプロトコルを自動判別するため、UBX/NMEAの形式を問わずそのままデコードできます。
@@ -134,6 +142,8 @@ void processMessage(const azaraC::Message& msg) {
 | [basic_ubx](https://github.com/A-vrice/azaraC/tree/main/examples/basic_ubx/) | UBX-RXM-SFRBXの基本的な使用例 |
 | [ublox_config](../examples/ublox_config/ublox_config.ino) | MCU から u-blox を設定し UBX-RXM-SFRBX を受信（[世代別の条件](../examples/README.md#ublox_config---mcu-から-u-blox-を設定して-ubx-入力)） |
 | [basic_uno](https://github.com/A-vrice/azaraC/tree/main/examples/basic_uno/) | Arduino Uno (AVR) 用最小例 |
+| [basic_dcx](https://github.com/A-vrice/azaraC/tree/main/examples/basic_dcx/) | MT=44（DCX/CAMF）の要約とJSON出力 |
+| [custom_framer](https://github.com/A-vrice/azaraC/tree/main/examples/custom_framer/) | `IFramer` を使った独自フレーム形式の入力 |
 | [with_sntp](https://github.com/A-vrice/azaraC/tree/main/examples/with_sntp/) | SNTP時刻解決 + EEWフィルタ |
 | [filter_by_category](https://github.com/A-vrice/azaraC/tree/main/examples/filter_by_category/) | 災害カテゴリ別フィルタリング |
 | [error_handling](https://github.com/A-vrice/azaraC/tree/main/examples/error_handling/) | エラーハンドリングと統計 |
