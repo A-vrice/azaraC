@@ -33,7 +33,7 @@ git clone https://github.com/A-vrice/azaraC \
 
 ### C++17 の有効化
 
-本ライブラリは C++17 必須です。ESP32 や RP2040 など近年のコアは既定で C++17 以降ですが、`arduino:avr` コアの既定は `-std=gnu++11` のためビルド設定の追加が必要です。
+本ライブラリは C++17 必須です。使用するツールチェーンやコアの既定値に応じて `-std=gnu++17` を明示してください。特に `arduino:avr` コアは既定が `-std=gnu++11` のため指定が必須であり、ESP32 や RP2040 でも環境によっては既定が C++17 未満になるため、CI や設定例では同様に `-std=gnu++17` を指定しています。
 
 - PlatformIO: `build_unflags = -std=gnu++11` と `build_flags = -std=gnu++17` を指定します。設定例は [platformio.ini.example](../platformio.ini.example) を参照してください。
 - arduino-cli: `--build-property compiler.cpp.extra_flags=-std=gnu++17` を渡します。
