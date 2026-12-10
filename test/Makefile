@@ -296,7 +296,7 @@ $(DECODE_BIN): $(DECODE_OBJS) $(LIB_OBJS)
 	$(CXX) $(CXXFLAGS) $(CXXFLAGS_EXTRA) $^ -o $@ $(LDFLAGS)
 
 # Compare with azarashi (requires: pip install azarashi)
-PYTHON ?= python
+PYTHON ?= $(shell command -v python3 2>/dev/null || echo python)
 COMPARE_ARGS ?=
 compare-realdata: $(DECODE_BIN)
 	$(PYTHON) scripts/compare_with_azarashi.py $(COMPARE_ARGS)
@@ -450,6 +450,8 @@ MACRO_OFF_FLAGS = \
 	-DAZARAC_ENABLE_WEATHER=0 -DAZARAC_ENABLE_FLOOD=0 \
 	-DAZARAC_ENABLE_TYPHOON=0 -DAZARAC_ENABLE_MARINE=0 \
 	-DAZARAC_ENABLE_DCX_CAMF=0 -DAZARAC_ENABLE_DEDUP=0 \
+	-DAZARAC_TSUNAMI_NOTIFICATION_LABELS=0 \
+	-UAZARAC_LANG_JA -UAZARAC_LANG_EN -DAZARAC_LANG_JA=0 -DAZARAC_LANG_EN=0 \
 	-DAZARAC_NMEA_STRICT_SVID=2 -DAZARAC_NMEA_REJECT_NONZERO_PADDING=1
 
 .PHONY: test-macro-compile test-macro-sizes
