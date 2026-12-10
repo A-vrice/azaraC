@@ -100,7 +100,8 @@ bool Decoder::decodeDcx(const uint8_t* bits, Message& out, uint32_t report_unix)
         d->onset_time.unix_time = ts64 > 0xFFFFFFFFull ? 0u : (uint32_t)ts64;
 
         uint32_t y, m, day_val;
-        Decoder::civil_from_days((uint32_t)(ts64 / 86400u), y, m, day_val);
+        const uint32_t onset_days = monday_days + static_cast<uint32_t>((d->camf.a7 - 1u) / 1440u);
+        Decoder::civil_from_days(onset_days, y, m, day_val);
         d->onset_time.month  = m;
         d->onset_time.day    = day_val;
         d->onset_time.hour   = ((d->camf.a7 - 1u) % 1440u) / 60u;

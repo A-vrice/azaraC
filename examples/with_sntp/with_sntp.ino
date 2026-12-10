@@ -86,16 +86,17 @@ void loop() {
 #if (AZARAC_ENABLE_EEW)
                 if (mt43 && mt43->disaster_category == 1) {
                     const azaraC::EewData* eew = mt43->getEew();
-                    if (!eew) return;
-                    Serial.print(F("[EEW] epicenter="));
-                    Serial.print(eew->epicenter);
-                    Serial.print(F(" mag="));
-                    Serial.print(eew->magnitude / 10);
-                    Serial.print('.');
-                    Serial.print(eew->magnitude % 10);
-                    Serial.print(F(" depth="));
-                    Serial.print(eew->depth);
-                    Serial.println(F("km"));
+                    if (eew) {
+                        Serial.print(F("[EEW] epicenter="));
+                        Serial.print(eew->epicenter);
+                        Serial.print(F(" mag="));
+                        Serial.print(eew->magnitude / 10);
+                        Serial.print('.');
+                        Serial.print(eew->magnitude % 10);
+                        Serial.print(F(" depth="));
+                        Serial.print(eew->depth);
+                        Serial.println(F("km"));
+                    }
                 }
 #endif // AZARAC_ENABLE_EEW
             } else if (msg.msg_type == 44) {
