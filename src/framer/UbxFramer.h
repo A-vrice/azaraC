@@ -24,7 +24,7 @@ private:
     uint16_t _len  = 0;
     uint16_t _pos  = 0;
     uint8_t  _ck_a = 0, _ck_b = 0;
-    uint8_t  _buf[64] = {};   // SFRBX payload = ヘッダ 8 B + 4 B × 8/9 word（40/44 B）、余裕を見て 64
+    uint8_t  _buf[44] = {};   // SFRBX payload = ヘッダ 8 B + 4 B × 8/9 word（最大 44 B）
 
     bool parse(Frame& out);
 };

@@ -46,7 +46,7 @@ bool UbxFramer::feed(uint8_t b, Frame& out) {
         _len |= (uint16_t)b << 8;
         _ck_a += b; _ck_b += _ck_a;
         _pos = 0;
-        _st = (_len > 0 && _len <= sizeof(_buf)) ? St::PAYLOAD : (b == 0xB5 ? St::SYNC2 : St::SYNC1);
+        _st = (_len > 0 && _len <= 44u && _len <= sizeof(_buf)) ? St::PAYLOAD : (b == 0xB5 ? St::SYNC2 : St::SYNC1);
         break;
     case St::PAYLOAD:
         _buf[_pos++] = b;
