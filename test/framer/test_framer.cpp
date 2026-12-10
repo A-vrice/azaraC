@@ -750,3 +750,54 @@ TEST_CASE("UBX: Mixed gnssId stream preserves QZSS") {
         }
     }
 }
+
+TEST_CASE("UBX: 48-byte non-L1S packet containing 0xB5 0x62 does not break following QZSS L1S frame") {
+    // 例: GPS L1 C/A RXM-SFRBX (10 ワード = 48 B) のペイロード内に 0xB5 0x62 を含む非対象 UBX パケット
+    std::vector<uint8_t> stream;
+    stream.push_back(0xB5);
+    stream.push_back(0x62);
+    stream.push_back(0x02); // class: RXM
+    stream.push_back(0x13); // id: SFRBX
+    stream.push_back(48);   // LEN_L = 48 (> 44 B)
+    stream.push_back(0x00); // LEN_H
+
+    std::vector<uint8_t> skip_payload(48, 0x00);
+    skip_payload[0] = 0x00;  // gnssId = GPS
+    skip_payload[4] = 10;    // numWords = 10
+    // ペイロード途中に偽の UBX 同期ヘッダ (0xB5 0x62) と偽の大きな長さを埋め込む
+    skip_payload[12] = 0xB5;
+    skip_payload[13] = 0x62;
+    skip_payload[14] = 0x02;
+    skip_payload[15] = 0x13;
+    skip_payload[16] = 0x28;
+    skip_payload[17] = 0x00;
+    stream.insert(stream.end(), skip_payload.begin(), skip_payload.end());
+
+    uint8_t cka = 0, ckb = 0;
+    for (size_t i = 2; i < stream.size(); ++i) {
+        cka += stream[i];
+        ckb += cka;
+    }
+    stream.push_back(cka);
+    stream.push_back(ckb);
+
+    // 直後に正規の QZSS L1S UBX-RXM-SFRBX フレームを連結する
+    uint8_t nav_bits[32] = {};
+    nav_bits[0] = 0x53;
+    nav_bits[1] = 0xAC;
+    auto l1s_pkt = makeUbxSfrbx(2, nav_bits); // svId=2 -> PRN 184
+    stream.insert(stream.end(), l1s_pkt.begin(), l1s_pkt.end());
+
+    UbxFramer framer;
+    Frame out{};
+    int found = 0;
+    for (auto b : stream) {
+        if (framer.feed(b, out)) {
+            ++found;
+        }
+    }
+    REQUIRE(found == 1);
+    CHECK(out.svid == 184);
+    CHECK(out.bits[0] == 0x53);
+    CHECK(out.bits[1] == 0xAC);
+}
