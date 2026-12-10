@@ -1270,6 +1270,101 @@ static void test_json_utf8_wellformed(FuzzStats& stats, std::mt19937& rng, int i
     printf("  Completed.\n");
 }
 
+
+// テスト21: 一括版Parser::feed / feedUntilMessageとバッファ版toJsonの境界検証。
+static void test_bulk_feed_and_buffer_json(FuzzStats& stats, std::mt19937& rng, int iterations) {
+    printf("Test 21: Bulk feed, feedUntilMessage, and buffer toJson (%d iterations)...\n", iterations);
+    for (int i = 0; i < iterations; i++) {
+        try {
+            std::vector<uint8_t> stream;
+            const int frames = 1 + (rng() % 3);
+            for (int f = 0; f < frames; ++f) {
+                uint8_t bits[32];
+                generate_random_nav_bits(bits, sizeof(bits), rng);
+                set_valid_preamble(bits, rng);
+                setBits(bits, 8, 6, (rng() % 4 == 0) ? 44 : 43);
+                setBits(bits, 214, 6, 1);
+                set_valid_crc(bits);
+                if (rng() % 2 == 0) {
+                    const std::string nmea = makeNmeaQzqsm(58, bits);
+                    stream.insert(stream.end(), nmea.begin(), nmea.end());
+                } else {
+                    const std::vector<uint8_t> ubx = makeUbxSfrbx(193, bits);
+                    stream.insert(stream.end(), ubx.begin(), ubx.end());
+                }
+                if (rng() % 3 == 0) {
+                    const size_t noise_len = 1 + (rng() % 16);
+                    for (size_t k = 0; k < noise_len; ++k) {
+                        stream.push_back(static_cast<uint8_t>(rng() & 0xFF));
+                    }
+                }
+            }
+
+            auto verify_buffer_json = [&](const Message& m) {
+                StringPrint ref;
+                toJson(m, ref);
+                const size_t full = ref.str().size();
+                static constexpr size_t kBufCap = 4096;
+                const size_t caps[] = {0, 1, 2, 16, kBufCap};
+                for (size_t cap : caps) {
+                    char guarded[kBufCap + 2];
+                    memset(guarded, 'X', sizeof(guarded));
+                    size_t required = 0;
+                    const size_t written = toJson(m, guarded + 1, cap, &required);
+                    const size_t expected_written = (cap == 0) ? 0 : (full < cap ? full : cap - 1);
+                    if (required != full || written != expected_written ||
+                        guarded[0] != 'X' || guarded[cap + 1] != 'X' ||
+                        (cap > 0 && guarded[1 + written] != '\0') ||
+                        (cap > 0 && memcmp(guarded + 1, ref.str().data(), written) != 0)) {
+                        stats.log_warning("test_buffer_toJson_boundary", i);
+                        return;
+                    }
+                    if (cap == kBufCap && full < kBufCap) {
+                        const std::string json_str(guarded + 1, written);
+                        JsonCheck check(json_str);
+                        if (!check.run()) {
+                            stats.log_warning("test_buffer_toJson_wellformed", i);
+                            return;
+                        }
+                    }
+                }
+            };
+
+            Parser bulk_parser;
+            Message bulk_msg;
+            if (bulk_parser.feed(stream.data(), stream.size(), bulk_msg, 1704067200u)) {
+                if (!bulk_msg.valid) {
+                    stats.log_warning("test_bulk_feed_invalid", i);
+                } else {
+                    verify_buffer_json(bulk_msg);
+                }
+            }
+
+            Parser until_parser;
+            Message until_msg;
+            const uint8_t* cur = stream.data();
+            size_t rem = stream.size();
+            while (rem > 0) {
+                const size_t consumed = until_parser.feedUntilMessage(cur, rem, until_msg, 1704067200u);
+                if (consumed == 0 || consumed > rem) {
+                    stats.log_warning("test_feedUntilMessage_consumed", i);
+                    break;
+                }
+                if (until_msg.valid) {
+                    verify_buffer_json(until_msg);
+                }
+                cur += consumed;
+                rem -= consumed;
+            }
+
+            stats.total_iterations++;
+        } catch (...) {
+            stats.log_exception("test_bulk_feed_and_buffer_json", i);
+        }
+    }
+    printf("  Completed.\n");
+}
+
 int main(int argc, char* argv[]) {
     printf("=== azaraC Fuzz Testing ===\n");
     printf("Starting fuzz tests...\n\n");
@@ -1365,6 +1460,8 @@ int main(int argc, char* argv[]) {
     test_framer_raw_bytes(stats, rng, iterations / 2);
     mem_tracker.checkpoint();
     test_json_utf8_wellformed(stats, rng, iterations / 2);
+    mem_tracker.checkpoint();
+    test_bulk_feed_and_buffer_json(stats, rng, iterations / 2);
     mem_tracker.checkpoint();
 
     // メモリレポートは mem_tracker のデストラクタで自動出力
