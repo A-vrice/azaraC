@@ -2,10 +2,330 @@
 
 All notable changes to this project will be documented in this file.
 
-The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
+The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
-## [Unreleased]
+## [Unreleased] — 3.0.0
+
+### Migration
+
+- カスタムフレーマは公開ヘッダ `<IFramer.h>` と `<Frame.h>` の `azaraC::IFramer` / `azaraC::Frame` に切り替える。
+- 南海トラフの集約進捗は `getNankaiBuffer()` ではなく `getNankaiProgress()` で取得する。
+- `AZARAC_ENABLE_*` で無効化した MT=43 カテゴリの型とアクセサはコンパイルから除外される。
+- JSON の `schema_version` は 2 → 3。津波の `data.notifications` が追加され、通知がない場合も空配列を出力する。
+- 非 AVR の `AZARAC_NANKAI_BUFFERS` の既定値は 1 → 2。既定構成の `Parser` は約 5.4 KB → ホスト実測 6,640 B となるため、対象ボードとビルド設定で RAM を再計測する。
+
+詳しくは [v3 移行ガイド](docs/migration-v3.md) を参照。
+
+### Added
+
+- **最適化ありの厳格コンパイル検査**: `make -C test check-strict-compile` が `-O0` に加えて `-O1` / `-O2` / `-Os` でも `-Werror` でビルドする。`-Warray-bounds` などは最適化時だけ出るため。
+- **EX9 都道府県ビット順の回帰テスト**: 一部の県だけ立てた J-Alert ベクタ（azarashi 0.17.1 で期待値を取得）を追加した。全47県ベクタはビット順が逆でも通っていた。現行実装の順序（EX9 先頭が沖縄県、末尾が北海道）は azarashi と一致している。
+- **`Parser::feedUntilMessage(data, len, out)` を追加した**: 電文が1通成立した時点で止め、消費したバイト数を返す。残りを渡し直せば、1つのバッファに入った複数の電文を取りこぼさずに受け取れる。
+
+### Fixed
+
+- **津波通知ラベルのガードと生成物の同期（2026-11-16）**: 津波の通知ラベルを `AZARAC_TSUNAMI_NOTIFICATION_LABELS` で制御するようにした。生成ガード（`gen_definitions.py`）と `AZARAC_FLASH_BUF_SIZE` の640 B分岐を同じマクロで駆動し、非AVR既定は `AZARAC_ENABLE_TSUNAMI`、AVRプリセット既定は0。表はEEW/震源と共有されるため、どちらかが有効なら0でもラベルは出る。`check_flash_buf.py` はこのマクロを擬似カテゴリとして扱い、AVRで有効化した場合の596 Bラベルも検証する。`keywords.txt` と `keywords_check.py` にも追加した（設定マクロ27）。
+  津波通知の実アンカー（azarashiの `notifications_on_disaster_prevention_raw` = 122/123/124、warning 3、regions 600/610/760）とCAMF A7上限を `test_realdata_anchors.cpp` に追加し、生成ファイル `test_realdata_generated.cpp` の手書き不変条件を撤去した（再生成で消えるため）。
+  `make -C test run-tsunami-labels-off` を追加し、ラベル無効構成（EEW/震源も無効）をCIで回す。
+  ドキュメントの実測・実挙動との同期: Parser RAM 6,640 B、未解決時刻の月日は生値、津波 `notifications` の記載、`Message` 91 B、Nankai集約時の `page` 規約。
+
+### Changed
+
+- **v3の公開API（破壊的変更）**: カスタムフレーマは `azaraC::IFramer` と `azaraC::Frame` を使う。南海トラフの集約状況は `getNankaiBuffer()` の代わりに `getNankaiProgress()` で取得する。進捗は値としてコピーされ、集約バッファを公開しない。
+- **ClusterFuzzLiteのfuzzを3つのコンパイル時構成で実行する**: `.clusterfuzzlite/build.sh` が既定構成に加え、AVR相当の縮小構成（Nankaiバッファ1個・最大4ページ、dedup 64スロット、有効カテゴリは震度・南海トラフ・津波のみ）と検証厳格構成（dedup無効、SVID検証レベル2、NMEAの非0パディングを拒否）を別ターゲットとしてビルドする。バッファ追い出しや受理/拒否の分岐は構成で変わるため、既定構成だけでは届かない経路をfuzzで踏む。既定ターゲットの名前と定義は不変で、corpusの継続性は保たれる。fuzz時間はターゲットあたりPR 300秒・週次batch 1200秒とし、ジョブ合計は従来と同程度に保った。
+- **CIのArduino coreをバージョン固定し、Renovateで更新する**: ci.ymlとupdate-definitions.ymlの `arduino-cli core install` はバージョン未指定で、実行時点の最新coreが常に入っていた。8種のcore（esp32:esp32、arduino:avr、arduino:samd、arduino:mbed_giga、arduino:mbed_nano、rp2040:rp2040、STMicroelectronics:stm32、teensy:avr）を現在の最新安定版にピン留めし、renovate.jsonのカスタムマネージャで更新PRを出すようにした。バージョンの参照先は各coreのGitHub Releasesで、teensyだけは配布元のpackage indexを使う。coreの新版がCIに無断で入らなくなり、ESP32 core 4.0のような大きな更新はPRで判断できる。
+
+### Added
+
+- **公開APIの追加（未テスト経路の回帰と組み込み向けの小口API）**:
+  - `Parser::feed(const uint8_t* data, size_t len, Message& out, uint32_t report_unix = 0)` を追加した。受信バッファをそのまま流せる。内部は1バイト版のループで、挙動（Nankai集約・dedupを含む）は逐次呼び出しと同一であることを等価性テストで固定した。メンバは増やしていない。
+  - 未到達だったエラー経路のテストを追加した: NMEAのSVID非数字／255超の拒否、`invalid_mt44` のnote（MT=44でpayload無し）、NW-PACの表に無い高さコードと未解決到着時刻（`arrival_time:null` + `arrival_status`）、Nankai manager経由の `Rejected`（総ページ数不一致で進行中の集約を壊さない）。
+  - `keywords.txt` を公開API全体（型・アクセサ・列挙値）へ拡張し、`examples/custom_framer`（`IFramer` 差し込み）と `examples/basic_dcx`（MT=44の表示）を追加した。
+  - `test/Makefile` に `STATIC=1` を追加（MinGWでlibstdc++/libgccを静的リンクする。動的リンクしたテストバイナリが起動時に0xC0000139で落ちる環境向け）。
+  - READMEのAVR実測値に「avr-gccの版依存であり、`bench` がゲートするのはSRAM非増加と64 KiB窓である」旨を追記した。
+
+- **南海トラフの訓練/実警報の分離と集約状態の修正**:
+  - 完成済みNankaiの再送ページは本文を再出力せず、dedupの `last_seen` だけを更新する。未完成ページの重複ではdedupを呼ばない。`AZARAC_ENABLE_DEDUP=0` ではNankaiのページビットマップ抑制が残ることを明記した。
+  - 回帰テストとして、Rcの分離、訓練/実警報ページの混在防止、不正ページによる既存バッファ破壊の防止、完成後再送の履歴更新、折り返し/後退（1 msの丸め・大きな後退後の満了・Nankai無効時のdedup単独）を追加した。`run-dedup-off` と実avr-g++ の `avr-layout` を追加し、fuzzにstateful Parserと警告の失敗条件を追加した。
+  - テストの保守性を改善: `test_message_struct.cpp` の全12型copy/moveを型テーブルへ統合し、`test_parser.cpp`/`test_decoder_dcx.cpp` の名前を内容に合わせた。`test_nankai_e2e.cpp` のNankaiフレーム生成はRcを引数化した。
+
+- **レビュー指摘の修正（API契約・入力検証・CIゲート）**:
+  - 南海トラフの `aggregated_text_ptr` が `Parser` 内部への借用ポインタであることを `docs/api-reference.md` とREADMEに明記し、`Message` をコピーした後に内容が別の警報文へ変わることを `test/integration/test_nankai_e2e.cpp` で回帰固定した。
+  - 上の3つの政策（`AZARAC_NMEA_STRICT_SVID` / `AZARAC_NMEA_REJECT_NONZERO_PADDING` / UTF-8切り詰め）はどのビルドでも分岐が生きるとは限らないため、`make -C test nmea-policy`（既定 / `STRICT_SVID=1` / `STRICT_SVID=2` + パディング拒否の3構成で受理表をassert）、`make -C test utf8-trim`（`AZARAC_FLASH_BUF_SIZE=64` で切り詰めをassert）、`make -C test avr-layout`（DCX有効構成を追加）と `test_message_struct.cpp` のサイズ `static_assert`（ホスト240 / 104 B、AVR 84 / 199 B）で実行時に固定した。`AZARAC_NMEA_STRICT_SVID` は0-2の外を `#error` にする。
+  - ファズの `invalid_crc` / `invalid_preamble` を実加算し、プリアンブルとデータ部の破損を決定的に混ぜた。両方が0ならファズを失敗させる。`Framer rejects` も追加。
+  - 生成定義ヘッダに準拠仕様（`IS-QZSS-DCR-017 / IS-QZSS-DCX-004 Rev.004 / EWSS CAMF Issue 1.2`）を記録し、`gen_definitions.py` のテンプレートと139ヘッダを揃えた。
+  - `update-definitions.yml` はPR作成前に `make -C test run` と `make -C test bench` を実行する（既定 `GITHUB_TOKEN` のPRはpushでCIが起動せず、`pull_request` も承認待ちになるため）。
+  - CIにASan/UBSanジョブを追加（ゲート。`summary` の `needs` に含め、結果をPRコメントの表に出す）。コアヘッダのchronoパッチは対象0件ならwarningに留める（コア側が直った時点で全PRを落とさない）。
+  - **全payload型をカテゴリマクロでガード（M7）**: `SeismicData` / `TsunamiData` / `NwPacTsunamiData` / `VolcanoData` / `AshFallData` / `WeatherData` / `FloodData` / `TyphoonData` / `MarineData` と対応するentry型・enum値・`getXxx()`・`typeFor<>` を `AZARAC_ENABLE_*` でガードし、`DedupWindow.h` のカテゴリ別窓計算も同じガードで囲んだ。
+    カテゴリを無効にするとRAM枠が連動して縮む（ホスト実測: 津波系無効で `storage_size_` 88→56 B、全無効で1 B。`storage_` が空配列にならないよう1 Bに切り上げ）。
+    `DedupWindow.h` のpayload引数は全対象カテゴリ無効時に未使用になるため `(void)payload;` を追加。
+    テスト側も同じガードで囲み（`test_message_struct` / `test_json` / `test_json_wellformed` / `test_dedup_window`）、実データ回帰は `gen_realdata_vectors.py` の `DC_TYPE_GUARDS` を全カテゴリに拡張して再生成した。
+  - **`make -C test macro` のNANKAI=0を修正**: `test/integration/test_parser_clock.cpp` の外側ガードが `NANKAI || DEDUP` で、`NANKAI=0` でも `NankaiData` を参照してコンパイルできなかった（CIの `macro-runtime-test` が赤）。ガードを `AZARAC_ENABLE_NANKAI` のみに変更。`test_dedup_window.cpp` のdc=5/10/11/14のpayload無し仕様値も各カテゴリマクロで囲み、カテゴリ無効時に `default` へ落ちる挙動と整合させた。
+
+- **CIにLTOゲートを追加**: `make -C test run-lto` を新設し、host-testで `-O2 -flto` の全体再ビルド・テスト実行を必須にした。
+  LTOの型不一致（`-Wlto-type-mismatch`）とODR違反（`-Wodr`）はGCCでは既定で警告に留まり素の `-flto` では緑のままなので、この2つだけ `-Werror` にしてゲートで落とす（過去に `AZARAC_DEDUP_SLOTS` の配列長不一致をLTOだけが検出した事例がある）。
+  `CXXFLAGS` は依存関係に載らないため `-B` で再ビルドし、終了時に `clean` する。
+  あわせて `wf_deg` の桁数ループに上限9を明示し、`-O2 -flto` で出ていた `-Wstringop-overflow` の偽陽性を解消した（`buf[12]` に対する値域証明）。
+- **定義テーブルのAVRフットプリント計測ハーネス**（`make -C test bench`、`autoresearch.sh` + `test/bench/avr/`）: `avr-gcc -E` の出力からプールと行のバイト数を数え（`AVR_TABLE_BYTES`）、avr-gcc自身のオブジェクトサイズと突合する（`AVR_TABLE_CROSSCHECK`）。
+  ゲートは7つ:
+  - 全1,409,708照会のラベル一致（AVR far / AVR 16bit / ホストの3経路）
+  - ATmega2560での全カテゴリのコンパイル（プールが上限を下回っているときのみ）
+  - 既定AVR構成のリンク
+  - SRAM非増加（`UNO_RAM_BYTES` ≤ 142B、`MEGA_RAM_BYTES` ≤ 892B、`AVR_TABLES_IN_RAM` = 0）
+  - **コア側PROGMEMが16bit窓（64KiB）内に残ること**（`test/bench/avr/core_progmem.c` を最後にリンクして `MEGA_CORE_PGM_ADDR` ≤ 0xFFFF）
+  - **共有ラベルバッファが有効カテゴリの最長ラベルを収めること**（`test/bench/avr/check_flash_buf.py`、`FLASH_BUF_OK`。全カテゴリ組み合わせ×両言語×両プリセットを掃き、`AZARAC_FLASH_BUF_SIZE` の選択連鎖をavr-gccの前処理結果と突合する）
+  - そしてazaraC自身のCRC24Q表が16bit窓（64KiB）内に残ること（`src/decoder/Decoder.cpp` の表を `avr-nm` で採取して `MEGA_NEAR_SYM_ADDR` ≤ 0xFFFF。表が消えた・別の節へ移った場合も失敗させる）
+  `bash autoresearch.sh --bless-labels` はラベル基準値の再記録用。
+- **dedupベンチをCIに戻した**（`make -C test bench-dedup`、`test/bench/run_dedup_bench.sh`）: AVRテーブル計測ハーネスが `autoresearch.sh` を置き換えた際に、旧 `make -C test bench` が回していたdedupのゲート（`NEW_RECALL` / `DUP_SUPPRESS` / `NANKAI_KEY_STABLE` / `PREAMBLE_KEY_STABLE`）と `test/bench/bench_dedup.cpp` をビルドする経路がCIから落ちていた（`bench` はフットプリント計測のまま）。
+  旧ハーネスを `test/bench/run_dedup_bench.sh` として復帰させ、`bench-dedup` ターゲットとhost-testジョブのステップを追加した。
+  入力は `test/data/*.json` のみ、hostのg++ だけで動く。
+  実測: `NEW_CORRECT=118` / `DUP_SUPPRESS=1.0000` / `NANKAI_KEY_STABLE=1` / `PREAMBLE_KEY_STABLE=1` でexit 0となった。
+- **libFuzzerのカバレッジ誘導fuzzを追加**: `test/fuzz/fuzz_libfuzzer.cpp` はParser AUTO / NmeaFramer / UbxFramer / toJson+JsonCheckの4経路を `data[0] & 3` で切り替える薄い入口で、`make -C test fuzz-libfuzzer` でビルド・実行する（clang++ が無い環境はSKIPしてexit 0）。
+  シードは `test/scripts/gen_fuzz_corpus.py` がテストベクタから生成した682ファイルを `test/fuzz/corpus/` にコミットした（`.gitattributes` で `-text` 指定。改行変換でバイトが変わるとシードが壊れるため）。
+  `.github/workflows/fuzz-libfuzzer.yml` はPR 120秒・週次600秒のベストエフォートジョブで、クラッシュ入力をartifactとして14日保持する。
+  あわせて `keywords.txt` を公開API（型46・メソッド35・設定マクロ26）へ同期し直し、公開ヘッダの型定義と `azaraC_config.h` のユーザーマクロを双方向照合する `scripts/analysis/keywords_check.py` をCIのversion-syncでゲートにした。
+
+### Changed
+
+- **CIのfixture-driftとテスト集計**: fixture-driftはazarashiの再実行ではなく、コミット済み `nankai_vectors.json` から `--nankai-header-only` でC++ フィクスチャを再生成し、`git diff` でドリフトを検出するようにした。
+  JSON全体は `timestamp`（生成時刻）を含むため差分比較に使わず、`nmea` / `type` / `params`（`timestamp` を除く）のSHA-256を `test/data/nankai_vectors.sha256` に固定して `test/scripts/hash_nankai_vectors.py --check` で検証するようにした。
+  host-testはdoctestのケース数・アサーション数をGitHub Actionsのstep summaryに出力し、`docs/developer-guide.md` の固定件数を削除した。
+- **EEW予報区アクセサの計算量を落とした**: `EewData::regionAt(i)` は毎回ビットマップ先頭から1 bitずつ数えていたため、`regionCount()` と組にしたループがO(N×80) になっていた。
+  8bit popcountのヘルパを足し、`regionCount()` は10バイトの立ビット数の和、`regionAt(i)` は「各バイトの立ビット数で `i` を読み飛ばし、該当バイトだけ8 bit走査」にした（最悪80 bit → 10バイト + 8 bit）。
+  `region_bitmap[10]` の保持方針（展開配列81Bは不採用）と契約（昇順0始まり・範囲外0・bit i = 予報区i+1）は不変で、JSONの `regions` はバイト単位で同じだ。
+  あわせて `addRegion(code)` の「テスト用」という但し書きを外し、公開API（範囲外は無視、既存ビットは保持）として `docs/api-reference.md` に明記した。
+  回帰は `test/core/test_message_struct.cpp` に境界（範囲外0/81・バイト跨ぎ8→9・最終ビット80・重複・`i >= regionCount()`）を追加し、ホスト352ケース / 15,180アサーションと `make -C test run-lto` が緑になった。
+- **JSONのDフィールドをD番号順に出力**: `detailed_info` のD1–D36がd3, d4, d1, d2, d5… の順で出ていたのを、d1, d2, …, d36の昇順に直した。
+  キーの並びはJSONとして意味を持たないので `schema_version` は2のまま上げない。
+  既定構成の出力は並び以外バイト単位で不変（`docs/json-formats.md` §1.4の例も追随）。
+- **AVRのpayload枠から `alignas(8)` のパディングを外した**: `Mt43Data::storage_` / `Message::payload_storage_` の `alignas(8)` を `alignas(uint64_t)` にした。
+  avr-gccの `__alignof__(unsigned long long)` は1なのでAVRではこの指定が境界を要求せず、8の倍数への切り上げだけが残っていた（ホストは `alignof(uint64_t)` が8で、レイアウトは不変）。
+  ATmega328P `-Os` の実測: `sizeof(Mt43Data)` 88B → 80B / `sizeof(Message)` 104B → 89B、全カテゴリ有効時は128B → 118B / 144B → 127B。（この89B / 127BはEEW予報区が展開配列 `regions[80]` だった時点の値。続く「メモリ・CPU最適化（第2弾）」で `region_bitmap[10]` にしたため、現在はAVRプリセット84B / EEW有効でも84B、全カテゴリ + DCX/CAMF 199B。ホスト全カテゴリ + DCX/CAMFは240B）
+  `Message` はスケッチがグローバルに置くとそのまま `.bss` を食うので、利用側のSRAMも同じだけ減る。
+  あわせて `AZARAC_KEY_BUF_SIZE` の既定を40B → 36Bにした（最長キーは35Bで、`static_assert` と `keyBuf()` の書き込み添字はそのまま成立する）。
+  AVRベンチ実測: Uno 146B → 142B（data 30 + bss 112、`keyBuf` 40B → 36B）、Mega + DCX/CAMF 896B → 892B（LTO構成も892B）、FlashはUno 14,622B → 14,702B / Mega 146,700B → 146,550B。
+  JSONの出力バイト列は不変（`test/json/*` の期待文字列テストとホスト418ケースがそのまま通る）。
+- **AVRベンチのスタブが `SREG` / `cli()` を提供していなかった**: f41550aで `internal::getMillis()` がAVRで `SREG` を退避・復元するようになったが、`test/bench/avr/shim/Arduino.h` はArduinoコアの `millis` / `Print` しか持っておらず、`make -C test bench` のUno / Mega / LTOの全構成が `'cli' was not declared in this scope` でコンパイルに失敗していた（exit 12）。
+  実コアと同じく `<avr/interrupt.h>` / `<avr/io.h>` を取り込むようにした（`FlashString.h` が `FLASHEND` 用に後者を既に含むため、`SREG` はマクロのこともある）。
+- **レビュー指摘の記述を実装に合わせた**: `feed()` が `false` を返す理由（フレーム未完成・CRC誤り・重複でも `false`。`msg.unsupported_reason` に入るのは復号器が完成フレームを拒否した場合だけ）を `docs/api-reference.md` の3箇所で明確にし、 `unsupported_category` が出るのは手動で構築した `Mt43Data` の直列化だけであること（受信電文の復号では無効カテゴリは拒否され `payload_type` は `Empty`）を `docs/json-formats.md` に、
+    AVRプリセットで除外されるpayload型は `EewData` / `HypocenterData` / `NankaiData`。`SeismicData` / `TsunamiData` も対応カテゴリを無効にすると定義が除外されることを `README.md` に記載した。
+- **AVRの計測に実機構成のゲートを追加**: `test/bench/avr/autoresearch.sh` のstage 5b（Arduinoコアと同じ `-flto` の構成）は、リンクできることとATmega2560のSRAM 8,192Bに収まることがゲートになった（実測892B）。
+  プローブ（`test/bench/avr/probe.cpp`）は入力バイトを `volatile` にして `feed()` が「フレーム未完成」に畳み込まれないようし、出力sinkの `write()` を不透明（中身を見ない演算）にしてシリアライズ経路と定義表が画像に残るようした。
+  リンク画像に復号経路・シリアライザ・定義表が残っているかもゲートで検査する（実測: Unoに表8 / Megaに100 / Mega LTOに98シンボルが残る）。
+  プローブのsinkでUnoの画像は +132B（14,470 → 14,602）、Megaは +18B（146,672 → 146,690）。
+  当時のSRAMは変わらない（Uno 146B / Mega 896B）。
+  いずれも計測プローブの改造によるもので、ライブラリのコードも公開API・JSONの出力も変わらない。
+- **生成物と手書き物の置き場を分けた**: `test/integration/test_realdata.cpp`（`gen_realdata_vectors.py` の生成物）を `test/data/test_realdata_generated.cpp` へ、ルート直下の `autoresearch.sh` を `test/bench/avr/autoresearch.sh` へ移動した。
+  `src/definition/` の手書き2本（svid→PRNマップ、CAMF A3提供者名）も `src/definition/manual/` へ移し、直下は生成物だけになった — 生成器の `extra_headers`、`_index.h` のinclude、`greptile.json` / `.codacy` の除外パターン（`src/definition/*.h`）を追随させた。
+- **手書きテーブル2本の出所表記を修正**: `qzss_dcx_camf_a3_provider_identifier.h` が「AUTO-GENERATED」と名乗っていたのを `HAND-MAINTAINED` に直し、`_index.h` の件数行を実態（138 generated + 2 hand-written）に合わせた。
+- **メモリ・CPU最適化（第2弾）**:
+  - ① デコード熱経路: `getBits` / `getBits64` を1bitループからバイト一括組み立てに変更した（全start×len組合せで旧実装と出力一致、OOB契約は不変）。
+    UBXの250bit詰めをバイトスワップ直接ストアに（30万乱数フレームで等価検証）。
+    AshFall/Weather/Floodの終端判定とNankai本文18Bを一括読み取りに、EEW予報区80bitをバイトスキャンに、SVID→PRNを数値直接参照に（AVRの共有バッファコピー+再パースを除去）。
+    ホスト実測（bench-decode追加、`make -C test bench-decode`）: MT43 SEISMIC 3,250→1,642 / EEW 3,768→1,664 / MT44 2,136→1,474 cycles/通。
+  - ② payloadのRAM削減: MT=44拡張部3構造体をunion化した（AVR −21B）。
+    `Mt44Decoded` のミラー 4フィールドを削除した（`target_area_code` はserializerがex1から再計算）。
+    追加楕円をB1精密化なしのコア型に（−16B）。
+    `TsunamiEntry` / `NwPacTsunamiEntry` をビットフィールド化し、`NankaiPageBuffer::last_update_ms` を32bit化した。
+    ATmega328P `-Os` 実測: `Message` 89B→84B（プリセット）、全カテゴリ+DCX/CAMF 242B→199B。
+  - ③ EEW予報区を展開配列 `regions[80]`+`region_count`（81B）から電文そのままの `region_bitmap[10]`+`regionCount()`/`regionAt()`/`addRegion()` に変更した（破壊的変更、JSON出力は不変）。
+    EEW有効化の `Message` 127B→84BでRAMペナルティがゼロになった。
+  - ④ JSON writer: 静的キーバッファ（36B `.bss`）を廃止しFlashから直接書き出し、数値書き出しの `strlen` を除去した。
+  - ⑤ 日付変換（AVRのみ）: `civil_from_days` のera除算を引き算ループに、`days_from_civil` をu16演算にした。
+    1970..2400の全日で旧実装（Hinnantオラクル）と完全一致する `test_time_equivalence.cpp` を追加した（+2,405アサーション）。
+  - ⑥ 非AVRも定義テーブルの共有断片プールを使う: 生成コードをAVR/非AVR同一テキストに統一し `FlashString.h` に非AVRアクセサ一式を追加した。
+    hostバイナリ実測 −129,618B（全カテゴリ+両言語）。
+    ラベルは `gen_label_dump`（1,409,708 lookup）のハッシュがAVR/host両方で `labels.golden` と完全一致し、AVR側のセクション配置は不変だった。
+    AVRベンチ実測（`make -C test bench`）: Uno Flash 15,738→15,622B / SRAM 142→108B、Mega LTO Flash 144,444→144,134B / SRAM 892→858B。
+  - ⑦ テスト修正: `test_json_wellformed` の `JsonCheck` が `const char*` からの一時 `std::string` をメンバ参照に束縛して全程の終わりで破壊されるdangling referenceを持っていた（非AVR表のfactoringがヒープレイアウトを変え、LTO構成で顕在化）。
+    入力文字列をループ内変数に置いて寿命を確保した。
+- **無効カテゴリのpayload型をコンパイルから外した（AVRのSRAMを解放）**: `EewData`（`regions[80]` を含む105B）と `HypocenterData` を `AZARAC_ENABLE_EEW` / `AZARAC_ENABLE_HYPOCENTER` でガードし、既存の `NankaiData` と同じ扱いにした — struct定義、`Mt43Data::ActiveType` の列挙子、
+  `storage_size_` の `sizeof`、`getEew()` / `getHypocenter()`（const / 非const計4定義）、`typeFor<…>()` の特殊化。
+  AVRプリセットは既定で両方0なので `Mt43Data` のpayload枠は128B → 88B、`Message` は144B → 104B（avr-gcc `-Os`、ATmega328Pで `sizeof` を実測）。
+  効くのはEEWの `regions[80]` だけで、`HypocenterData`（22B）は他カテゴリの最大値（津波 / 北西太平洋津波の67B）を超えないため単独では0Bの削減。
+  `internal/DedupWindow.h` が参照する津波・気象・洪水・海上のpayloadはdecode設定と無関係にdedupが使うのでガードしない。
+  decoder / serializerの呼び出し側は元からすべて `#if` 内だったが、テスト（`test_message_struct` / `test_json` / `test_json_wellformed` / `test_realdata`）と `examples/filter_by_category`・`examples/with_sntp` のEEW / 震源のcaseにガードを足した。
+  `AZARAC_ENABLE_EEW=0` / `AZARAC_ENABLE_HYPOCENTER=0` の `make -C test macro` は13マクロすべて通る。
+- **JSONの値リテラルもFlashへ移した**: `wf_s` に `JsonKey` の値を受け取るオーバーロードを足し、 `"invalid_mt43"` / `"unsupported_category"` / `"unsupported_msg_type"` / `"invalid_mt44"`、 `arrival_status` の4語（`arrival_estimated` / `arrived_or_unknown` / `no_information` / `unrecognized_code`）、
+    DCXの `dcx_type` ラベル（`NULL` / `L_ALERT` / `J_ALERT` / `LOCAL_GOV` / `OUTSIDE_JAPAN` / `UNKNOWN`）を `AZARAC_KEY(...)` 経由にした。
+  あわせて `QZQSM,` の先頭一致を `strncmp` から `AZARAC_STRNCMP_P`（AVRは `strncmp_P(a, PSTR(b), n)`、非AVRは `strncmp`）にした。
+  AVRの実測（`make -C test bench`）: Unoの `.data` 88B → 30B（残るのはallocatorのグローバルとframerのvtable 2つ）、フラッシュ +194B（14,276B → 14,470B）。
+  Mega + DCX/CAMFは `.data` 234B → 44B、フラッシュ +154B（146,518B → 146,672B）。
+  JSONの出力バイト列は不変（`test/json/*` の期待文字列テストがそのまま通る）。
+- **JSONのキーをFlashへ移した（AVRのSRAMを大きく解放）**: `wf_u` / `wf_u64` / `wf_x` / `wf_deg` / `wf_s` / `wf_v` / `wk` / `writeDHM` / `writeLatLon` のキー引数を `std::string_view` から `internal::JsonKey` に変え、呼び出し側は `AZARAC_KEY("key")` で包む。
+  AVRでは `PSTR`（avr-libc）でリテラルをその場で `__progmem__` のstatic配列にし、長さは `sizeof` で決まる（実行時のNUL走査も切り詰めも無い）。
+  非AVRでは素のポインタと長さになるだけで出力は不変。
+  `JsonKey` は生の `const char*` から暗黙変換できない（`explicit`）ので、包み忘れはホストのコンパイルで落ちる — ホストのリテラルはRAMにあるため、包み忘れはホストでは正しく動いてAVRだけ文字化けするからだ。
+  書き出し時はキーを `JsonWriter.cpp` の40Bの共有バッファ（`AZARAC_KEY_BUF_SIZE`）へ1度だけ写す: ラベルは呼び出し側で `internal/FlashString.h` の共有バッファへ既に展開済みで、同じバッファを使うとキーのコピーがラベルを壊す（`wf_s` はキー→ラベルの順に書く）。
+  `keys::note` 等の共有キー定数は `AZARAC_KEY("note")` に置き換えて削除した。
+  理由: avr-libcのリンカスクリプトは `*(.rodata*)` を `.data` に含めるため、JSONのキーリテラルはそのままSRAMに載っていた（Unoの `.data` 564Bのうち約537Bがキー、MegaのDCX/CAMF構成では約1.8KB）。
+  実測（`autoresearch.sh`、値リテラルのFlash化まで含めた最終値）: Unoプリセット（SEISMIC/TSUNAMI、JA、LTOリンク）RAM 640B → 146B（data 564 → 30、bss 76 → 116 = キーバッファ40B）、フラッシュ13,546B → 14,470B（+924B）。
+  Mega（DCX/CAMFをオプトイン、LTOなしリンク）RAM 3,714B → 896B（data 2,902 → 44）、フラッシュ144,806B → 146,672B（+1,866B）。
+- **AVRでSRAMに落ちていた補助テーブルをFlashへ移した**: `internal/DcxHelper.cpp` の半径表（`radius_table_m` → `RADIUS_TABLE`、128B）とB4レイアウト表（`B4_LAYOUTS` → `B4_LAYOUT_TABLE`、585B）は `const` の配列だが、avr-libcのリンカスクリプトが `.rodata` を `.data`（SRAM）へ含めるため、
+  そのままSRAMを食っていた（MegaのDCX/CAMFリンクで585Bは `0x800227`、128Bは `0x800470`）。
+  新設の `AZARAC_PROGMEM_NEAR`（AVRでは `PROGMEM`。読み出しが16bitの `AZARAC_PGM_READ_*` で届く低いprogmemクラスタに置く。`AZARAC_PROGMEM` は64KiB超のデバイスで `.text.azaraC.<N>` へ行きfarアクセサが要るので使わない）を付け、読み出しを `AZARAC_PGM_READ_DWORD` / `AZARAC_PGM_READ_BYTE` に変えた（非AVRでは通常のロードで、同じ経路がホストテストと `pgm-stub` で実行検証される）。
+  B4の表は行（13B）をbyte単位で読むため、`static_assert` でパディング無しを固定した。
+  名前を `_TABLE` で終わらせているのは `autoresearch.sh` の「定義テーブルがRAMに落ちていない」ゲート（`AVR_TABLES_IN_RAM` / `MEGA_TABLES_IN_RAM`）に載せるため — 従来この2表は `_POOL`/`_TABLE` で終わらない名前だったのでゲートを素通りしていた。
+  あわせてハーネスはnear-Flash表（CRC24Qの3×16B、半径表、B4レイアウト表）の最高アドレスを `avr-nm` で採取し、64KiBの16bit窓内にあることをゲートする（`MEGA_NEAR_SYM_ADDR`。1つでも窓の外へ出ると `pgm_read_*` が黙ってゴミを返し、CRC不一致で全フレームが落ちる）。
+  `UNO_RAM_BYTES` / `MEGA_RAM_BYTES` の上限は新しい実測値（146B / 896B）へ下げた。
+  同じ理由で、`json/JsonWriter.cpp` の16進表（`HEX_CHARS` 17B）はFlashへ移さず表をやめて三項演算（`n < 10 ? '0' + n : 'A' + n - 10`）にした: 16エントリの表は畳まれないビルドでは `.data` を食い、畳まれるビルドでもFlashに17B残るうえ、`pgm_read_byte` にすると最適化が効かなくなる。
+  実測（ATmega328P + `-flto`、Uno実リンク、stage 4と同じレシピ）: 表をFlashへ置いた場合13,982Bに対し13,546B（＝表を畳んでいた元の実装と同値）。
+  出力バイト列は不変。
+- **コメントを整理**: `src/`・`test/`・`examples/`・`scripts/`・CIのコメントから、コードの復唱・作業経緯・重複した説明を削った。
+  途中で折り返していた行は1行にまとめ、長い場合は句点で改行する（文の途中では折り返さない）。
+  仕様参照・ビット配置・契約・実測値とその結論は短くして残した。
+  生成ヘッダのコメントは手で直さず `scripts/gen/gen_definitions.py` のテンプレートを7行 → 3行に縮めて `src/definition/*.h`（138ファイル）を再生成した（azarashi 0.17.1で再現）。
+  コード・文字列リテラルは不変で、ホストテスト414件 / 10,471アサーションが通る。
+- **`Parser` のコピー・ムーブを禁止（破壊的変更）**: `Parser` は4KBのdedupテーブルと南海トラフのページバッファを実体で持ち、`_custom` は呼び出し側が所有するframerを指す。
+  複製はSRAMを二重に消費しframerも二重所有になるため、コピー/ムーブのコンストラクタと代入演算子を `= delete` にした（`Parser p2 = p;`、値渡し、コンテナへの格納はいずれもコンパイルエラー）。
+  あわせて `feed()` の復号先を局所 `Message` から呼び出し側の `out` に変え、1フレームあたり `Message`（当時のホスト・全カテゴリ + DCX/CAMF構成で288B。現在は240B）1個ぶんのスタックとコピーを削った（worst-caseスタック: host `-Os` 1,112B → 808B、AVRプリセット `-Os` 414B → 259B。`-fstack-usage` のcall graph合計）。
+- **CRC-24Qを4bit表（ニブル表）に置き換えた**: ビットごとの `crc <<= 1` ループを、hostは32bitの `constexpr` 表、AVRは3分割したPROGMEMのバイト表（3×16B）＋ 3バイトで持つ24bitレジスタで、4bit単位に書き換えた（AVRで32bitシフトがLSR/RORの回転ループに展開されるのを避け、ループ回数を従来の1/4にするのが狙い）。
+  `bit_len & 3` の端数は表の対象外なのでビット直列のまま処理する。
+  旧実装との等価性は4,000ケース（ビット長0〜256の乱数）でビット直列の参照実装と一致（不一致0）することを確認した。
+  AVRのフラッシュは `crc24q` のコード142B ＋ 表48Bの +190B（実測: Uno 17,936B → 18,126B、ATmega2560 145,802B → 145,992B。avr-gcc `-Os`、差はどちらの構成でも同じ。デコード結果とSRAMは不変）。
+- **DCXの角度・半径の出力を整数演算にした**: `main_ellipse`・B1補正（`c1_lat_offset_deg` など）・`hazard_center` の `delta_*`・`additional_area.ellipse` のlat/lon・semi-axes・azimuth・deltaを、`double` を経由する `wf_d` から新しい `wf_deg` に置き換えた。
+  AVRの `double` は24bit仮数（約7.2桁）で、6桁精度の角度はhostと下位桁が一致しない（同じ電文でもボードによってJSONが変わる）。
+  値が10の累乗を分母とする整数（マイクロ度・ミリ度）であることを使い、商と余りだけで組み立てる（小数部は分母の桁数ぶんゼロ埋め）のでfloat/doubleを一切通らない。
+  出力バイト列は、従来の `wf_d` と60,026ケース（分母10⁶ / 10³、負値と小数点以下の桁を含む乱数）で一致（不一致0）することを確認した。
+  あわせて `JsonWriter::writeEscaped` に、エスケープが不要な文字列（キーとほぼ全てのラベル）を1回の `write()` で出すfast pathを追加した。
+- **AVR向けに定義テーブルのフラッシュ消費を削減（issue #35）**: 生成表は地域名の親（都道府県・市区町村）を1件ごとに繰り返していた（英語の地域コード表だけで63,064B）。
+  `strategy.py` の `factor_parents` が、同じ表の中で4件以上に共通する最長の接頭辞／接尾辞（`北海道札幌市` の `北海道`、`Sapporo City, Hokkaido Prefecture` の ` City, Hokkaido Prefecture`）を「親」として切り出し、`<GUARD>_PARENT_POOL` に1回だけ置いて、行には親の添字（`0xFF`＝親なし）を持たせ、
+  参照時に `azarac_pgm_join_z` が既存の共有RAMバッファ内で連結する。
+  切り出した親自身も同じ規則で再帰的に切り出せる（2段目。` City, Hokkaido Prefecture` → ` City, ` ＋ `Hokkaido Prefecture`）。
+  binary_search / array戦略の全表が対象。
+  switch戦略は行を持たないため、共有断片のオフセットをcase本体に定数として埋め込む。
+  あわせて行から `len` を削除した（プールはNUL区切りなので長さは `azarac_pgm_len` が取る）。
+  - 2段目は呼び出し側に分岐と `azarac_pgm_join3` を足すため、表の削減がそのコード（実測60〜130B/呼び出し）を上回る表だけ採用する（閾値128B）。
+    閾値が無いと既定AVR構成のリンクが122B増えることを実測で確認した。
+  - 行の増分は「親を持つ行は常に1B増える」で見積る — AVRの行形（`{id, parent, offset}` / `{offset, parent}`）に長さフィールドは無く、親バイトを相殺できるものがない（AVR-GCCは行構造体にバイト整列を与える）。
+    旧見積りは「子が255Bを超えるときだけ増える」としていたので、子が短い表では親バイトを無料と数えていた。
+    そのため圧縮が得に見えていた5表（EEW予報区JA/EN・都道府県・火山名・CAMF A2国地域名）が圧縮をやめ、合計 −289Bになった。
+  - **非AVR（ホスト）側の出力は従来どおり非圧縮**（issue #35の方針）。
+    ラベルは全1,409,708照会でAVR経路・ホスト経路ともバイト単位一致（`test/bench/avr/labels.golden`。断片の結合順をわざと入れ替えるとこのゲートが落ちることも確認済み）。
+  - 実測（全カテゴリ + 日英、`test/bench/avr/measure_tables.py`）: 474,484B → 300,827B（−36.6%）。
+    最大の単一リテラルが63,064B → 20,944Bになり、avr-gccの1オブジェクト上限32,767Bを下回ったため、ATmega2560でDCX/CAMF・火山・降灰の各カテゴリがビルド可能になった（従来は `size of variable is too large` でコンパイル不可）。
+    実際にATmega2560向けにDCX/CAMF + SEISMIC/TSUNAMIを日英（`AZARAC_LANG_JA=1` / `AZARAC_LANG_EN=1`）でリンクすると、フラッシュ184,998B（上限262,144B）・RAM 3,970B（上限8,192B）に収まり、DCX/CAMFの定義テーブル100シンボルがすべてFlash側に置かれることを `avr-nm` で確認した（2026-10実測。`autoresearch.sh` stage 5と同じリンク条件。日本語のみの構成は144,804B / 3,714Bで、下記「AVR向けプリセット…」の値と同一。日英と日本語のみは言語構成が違うだけの別測定）。
+    定義テーブルは各プールが64KiB未満に収まるため、16bitのFlashオフセットで扱える範囲も広がった。
+  - **SRAMは不変**: Uno実リンクでdata+bss = 702B（変更前と同じ。この改修時点のベースラインで、JSONキーと補助テーブルのFlash移行後は204B）、表がRAMに落ちていないことを `AVR_TABLES_IN_RAM=0` で確認。
+    結合は `internal/FlashString.h` の共有バッファ（800B、既存）内で行う。
+    既定AVRプリセット（SEISMIC/TSUNAMI、JA）は表+プール3,011B・リンク後フラッシュ17,930B → 17,656B。
+- **ATmega2560などFlashが64KiBを超えるAVRで定義テーブルを正しく参照できるようにした**: テーブル（DCX/CAMFを含む構成では ~140KB）はリンク時に0xFFFFより上へ配置され、16bitのPROGMEMポインタでは届かない（実測: 195シンボル中138個が64KiB超。従来のコードは `lpm` のみで `RAMPZ` を一切使わなかった）。
+  `internal/FlashString.h` がデバイスに応じてアドレス方式を切り替え、`FLASHEND > 0xFFFF` では配列のアドレスを `pgm_get_far_address`（`AZARAC_PGM_PTR`）で取り、読み出しを `pgm_read_*_far` / `memcpy_PF` / `strncpy_PF` で行う（64KiB以下は従来どおり16bitポインタのまま）。
+  プール内のオフセットは16bitのままで、行の形（`{id, parent, offset}`）も不変。
+  `make -C test pgm-stub` は64KiB超のデバイスを装う（`FLASHEND=0x3FFFF`）のでfar経路はホストで実行検証され、ラベルは全1,409,708照会でホスト経路と一致する。
+- **AVR向けプリセットはチップ名でカテゴリを切り替えなくなった（破壊的変更: MegaのDCX/CAMFはオプトイン）**:これまでFlashの大きいボード（`AZARAC_AVR_LARGE_FLASH`: `ARDUINO_AVR_MEGA2560` / `__AVR_ATmega2560__` / `__AVR_ATmega2561__`）ではDCX/CAMFも自動で有効にしていたが、
+  既定は全AVRで0（SEISMIC/TSUNAMIのみ、Unoと同じ）にした。
+  DCX/CAMFは `-DAZARAC_AVR_LARGE_FLASH=1`（従来の名前。明示していた既存コードはそのまま動く）または `-DAZARAC_ENABLE_DCX_CAMF=1` を渡した時だけ有効になり、Flash 145KBを使う構成は自分で選ぶことになる。
+  ATmega2560 + DCX/CAMF + SEISMIC/TSUNAMIを日本語のみ（`AZARAC_LANG_EN=0`、AVRの既定）でリンクした実測はフラッシュ144,804B（上限262,144B）・RAM 3,714B（上限8,192B）で、DCXの定義テーブル90シンボルは全てFlash側（RAM 0。日英構成は184,998B / 3,970B — 上記「フラッシュ消費を削減」の項）。
+  `AZARAC_FLASH_BUF_SIZE` の自動選択はカテゴリ既定の解決後に評価されるので、`-DAZARAC_ENABLE_DCX_CAMF=1` でも800Bになる。
+  他10カテゴリは大容量ボードでも無効のまま（全て同時にすると250,138B/262,144Bでユーザーコードの余地が12KBしかない）。
+- **JSONから `double` を排除（`wf_d` / `writeDouble` を削除）**: 津波の高さの境界（`height_lower` / `height_upper`）を10分の1 mの整数と `wf_deg`（分母10）に置き換えた。
+  出力文字列は従来と同一（`0.2` / `1.0` / `3.0` / `5.0` / `10.0`、境界なしは `null`）。
+  従来の `writeDouble` は非有限値を `null` にするガードを `v > 1e308` で書いていたが、AVRの `double` は32bitなのでこの定数は範囲外（`inf`）になり、NaNしか検出できず `-Woverflow` も出ていた（hostとAVRで挙動が違う）。
+  利用者が高さの2箇所だけだったため関数ごと削除し、これでJSON経路にfloat/doubleが1つも残らない。
+  実測（`--gc-sections` のリンク後）: Uno 18,126B → 16,874B・RAM 702B → 654B、ATmega2560プリセット145,992B → 144,804B・RAM 3,762B → 3,714B（`test/bench/avr`）。
+  `writeDouble` の単体テスト9件は対象関数の削除に伴い削除し、代わりに高さコード1〜6と508の全区分を1通ずつ組むJSONテストを追加した。
+- **AVRビルドで範囲外の浮動小数点定数をエラー化（`-Werror=overflow`）**: `autoresearch.sh` のAVRビルド3箇所（全カテゴリ・Unoプリセット・Megaプリセット）に追加した。
+  AVRの `double` は32bitなので、hostでは有効な定数（`1e308` など）がAVRでは `inf` になり、比較が黙って成立しなくなる。
+  追加時点でこれに該当したのは `src/json/JsonWriter.cpp` の1箇所のみで、他の11 TUは緑だった。
+- **AVRベンチのUno実リンクをLTOにした**: Arduino AVRコアは `-flto -fuse-linker-plugin` でコンパイル/リンクするので、同フラグをUnoステージ（`AVR_LTO`）にも入れ、実測が実機どおりになるようにした。
+  Uno: フラッシュ16,874B → 13,546B、RAM 654B → 640B。
+  **Mega（DCX/CAMF）ステージには入れていない** — avr-gcc 7.3 + LTOでは生成ヘッダの関数ローカルなリテラル静的変数から `.text.azaraC.<n>` 属性が落ち、`.rodata`（＝リンカスクリプト上 `.data`、実体はSRAM）へ移動する。
+  同一レシピの実測で `.data` 2,902B → 28,230B（MegaのSRAMは8,192B）で、far-Flash配置の検証が成立しないため。
+  MegaのSRAMも `MAX_MEGA_RAM_BYTES`（3,714B）でゲートするようにした。
+  （その後、生成器側の修正で関数ローカルのリテラルはLTOでもFlashに残るようになったので、`autoresearch.sh` はステージ5bとして同じMega構成をLTOでも組み、`MEGA_LTO_FLASH_BYTES` / `MEGA_LTO_RAM_BYTES` として報告する。ゲートにはせず、LTO無しとの差が64Bを超えたときだけ報告する。測定のためリンク時のみ `--defsym=__DATA_REGION_LENGTH__=0x8000` でデータ領域を広げる。修正後の実測: LTO無し3,714Bに対し3,718B。詳細は下記「switch戦略のラベルがLTOでSRAMへ落ち」の項。）
+- **Arduino Mega 2560のコンパイルを必須ジョブに昇格**: `arduino-compile-required` にMega（`arduino:avr:mega`）を加え、`arduino-compile-extended` から外した（WiFi/SNTP例はAVRでは `WiFi.h` が無いので従来どおりスキップ）。
+  これでAVRはUno（`basic_*` 3例）とMega（WiFi/RTOS以外の全例）が既定カテゴリで必須になる。
+- **リリースワークフローの `run:` から式の直接展開を外した**: `release.yml` の `slsa-verifier` ステップでprovenanceの成果物名を `${{ ... }}` として直接埋めていたのを、他ステップと同じく `env: PROVENANCE` 経由の参照（`"$PROVENANCE"`）に統一した。
+
+### Fixed
+
+- **cppcheckが `avr_layout_probe.cpp` の `#error` で落ちていた**: `-DAZARAC_NANKAI_MAX_PAGES=63` を渡すとcppcheckは「ユーザー定義あり」とみなして `#error` を報告する（`Preprocessor::handleErrors` の `showerror = !userDefines.empty() && !force`）。`avr-g++` 専用の `test/tools/avr_layout_probe.cpp` に `__AVR__` ガードを足した時点で、`static-analysis` ジョブが `preprocessorErrorDirective` で常時赤になった。
+  `CPPCHECK_OPTS` と `scripts/analysis/cppcheck_summary.py` に `-D__CPPCHECK__` を追加し、ガードを `!defined(__AVR__) && !defined(__CPPCHECK__)` に変更した。`--suppress=preprocessorErrorDirective:tools/avr_layout_probe.cpp` ではなく定義で外すのは、抑制がファイル単位で将来の本物の `#error` 退行まで隠すため（`-D__CPPCHECK__` はcppcheck自身のselfcheckも使う慣用句で、実コンパイラに対してはガードが生きたまま残る）。
+- **Wi-Fi例の非ESP32ガードが効いていなかった**: `#error` が `#include <WiFi.h>` の後ろにあり、`WiFi.h` を持たないボードでは先に「ファイルが無い」エラーになっていた。ガードをincludeの前に移し、CIのWi-Fi例スキップ条件をボード名の列挙からFQBNの `esp32:` 判定へ揃えた（拡張マトリクスの `Arduino GIGA R1 WiFi` と `RP2040 Pico W` が落ちていた）。
+- **CIのcppcheckレポートとカバレッジが空だった**: `check` / `check-strict-compile` の末尾が `$(MAKE) clean` だったため、`check-xml` が書いた `cppcheck_report.xml` と `coverage` の `*.gcda` を後続ステップの前に消していた（`static-analysis` のサマリーがERROR行のみ、`coverage` のgcovrがデータ0件で100% 表示）。
+  後始末を解析ビルドが作るlibの `.o`/`.d` の削除に限定した。`make -C test coverage` が `coverage_report.json` と `coverage.xml` も書き出し、`clean` はその2つを消さない（`ci.yml` の重複したgcovrステップは削除）。
+- **南海トラフの訓練/実警報が同時進行すると互いに追い出し合っていた**: `NankaiPageKey` がRc（訓練=7/実警報=2）を区別するため別バッファを要求するが、ホスト既定 `AZARAC_NANKAI_BUFFERS=1` では交互到着のたびにLRU追い出しが起き、どちらも永久に集約できなかった。
+  ホスト既定を2に変更（`sizeof(Parser)` 5,464→6,624 B、`static_assert` 上限5500→6700）。AVRプリセットはNANKAI自体が無効で、有効化時の既定は1のまま。`findOldestBuffer` の到達しない空バッファ分岐を削除し、追い出しは「最古・同値は先頭スロット」（真のLRUではない）であることをコメント明記。
+  `test_nankai_e2e.cpp` に完全交互到着で両事象が完成する回帰（BUFFERS>=2）と、BUFFERS=1の限界を固定する回帰を追加。3イベント以上の交互到着は依然未完成＝DoS限界はdocsに明記（60sタイムアウトがメモリ上限を保証）。
+- **`Parser::_last_now_ms` がdedup/Nankai無効でも8 B残っていた**: epoch guardの `#if` と同じ条件でメンバを囲み、`reset()` の初期化も揃えた。
+- **カテゴリ無効時に `examples/filter_by_category` がコンパイルできなかった**: `SeismicData` / `TsunamiData` / `TyphoonData` の利用が `AZARAC_ENABLE_*` でガードされておらず、AVRプリセット（TYPHOON=0）のMegaと全カテゴリ無効のArduino ZeroでCIが赤になっていた。各caseを型と同じマクロで囲んだ。
+- **Codacyの新規指摘2件**: `test_decoder_dcx.cpp` の `memcpy` 4箇所を `std::copy_n(bits, sizeof(frame.bits), frame.bits)` に置き換え（コピー長を宛先サイズから取る）、新規スクリプト `hash_nankai_vectors.py` のshebangを削除した（CIは `python <path>` で起動し、Codacyはgitの実行ビットを見ないため）。
+- **EN専用ビルドで日本語ラベルが漏れていた**: `AZARAC_LANG_JA=0` / `AZARAC_LANG_EN=1` の構成でも、南海トラフの `info_code_label` が日本語（「巨大地震注意」など）を返していた。
+  azarashiにEN版が無い日本語専用の表 `qzss_dcr_jma_information_serial_code` に言語ガードが無く、`AZARAC_LANG_JA` を切っても表がコンパイルされたままだった。
+  生成器（`scripts/gen/gen_definitions.py`）に「DCR/JMA家族で `_en` 対応表が無いものは `AZARAC_LANG_JA` でガードする」規則を足し、生成ヘッダを再生成した。
+  JA無効の構成では `info_code_label` は `null` になる（生コードの `info_code` は残る）。
+  回帰テストは `test/json/test_json.cpp` で言語構成ごとに期待値を切り替え、修正を戻すとJA無効の構成で落ちることを確認済み。
+- **AVRの1月/2月で日時解決が壊れる問題を修正**: `civil_from_days()` の月計算 `mp + (mp < 10u ? 3u : -9u)` は、AVRの16-bit `unsigned int` で `-9u` が65527になり、Jan/Febで `m=65537/65538` を作っていた。
+  月を32-bitの `constexpr` helperに切り出し、`static_assert` でJan/Febの変換を固定した。
+  `make -C test bench` が実 `avr-gcc` でこのTUをコンパイルするため、16-bit幅の退行はCIで落ちる。
+  `test_time_equivalence` のオラクルも実装と同じ式を共有していたため、独立した月テーブルに変更した。
+- **WindowsのテストロックとCIの補助を修正**: `test/Makefile` の複数行・非ASCIIのロックレシピがnative Windows makeからMSYS shへ渡る際に壊れ、`make -C test run` が起動前に失敗していた。
+  ロックを `test/scripts/with-make-lock.sh` に移し、`$(USER_GOALS)` 全体をロック下の再帰makeに渡すようにした。
+  `compare-realdata` をロック対象に追加し、`update-definitions.yml` のArduinoコンパイルにも `-std=gnu++17` を明示した。
+  `NankaiPageBuffer` の契約（未完了バッファも返る）と実測サイズ（host 1,160B / AVR 1,157B）、`Mt43Data::initAs()` のサイズ検査、ESP32の `getMillis()` の制約もコード/ドキュメントに反映した。
+- **レビュー指摘の修正（リポジトリ運用・CI・サンプル）**: `.gitignore` の `.vscode/` と矛盾して追跡されていた `.vscode/settings.json` / `.vscode/c_cpp_properties.json` の追跡を解除した（ローカルファイルは残る）。
+  `test/` 4本のコメントに残っていたEWSS CAMF v1.1参照をv1.2に統一した（`src/` は2.0.0で更新済み。Issue 1.2はv1.1から節番号・内容が不変のため §番号はそのまま）。
+  Arduino CLIのインストールと `core update-index` の3回リトライを複合アクション `.github/actions/setup-arduino-cli` に共通化し、`ci.yml` の2ジョブと `update-definitions.yml` の3箇所から置換した。
+  CIサマリのextendedマトリクス件数 `expected=8`（ハードコード）は `slug:` フィールド（extended専用）の実数から動的に算出するようにした。
+  `examples/error_handling` に、NMEAのSatellite ID 0–52がPRN 128–180に正規化されて通る契約外経路の注意コメントを追記。
+  `examples/filter_by_category` のMT=43ブランチもMT=44と同じく `toJson()` でJSON出力するように対称化した。
+- **レビュー指摘の修正（コア）**: `internal::getMillis()` が `noInterrupts()` の後に無条件で `interrupts()` を呼び、呼び出し側の割り込み禁止区間を破っていた問題を修正した。
+  AVRは `SREG`、Cortex-Mは `PRIMASK` を退避・復元し、`test-time-irq`（`ARDUINO=1` / `__AVR__` のホストスタブ）で検証する。
+  `NmeaFramer` は2桁でも6bitに収まらないSatellite ID 64–99を拒否する（0–52はPRN 128–180として通すが契約外）。
+  `Parser.h` の `report_unix=0` の説明を実装（未解決）に合わせ、`Parser::feed()` のカスタムフレーマ経路で局所 `Frame` をゼロ初期化し、`IFramer::feed()` にFrameの全フィールドを埋める契約を明記した。
+  UBXの `numWords` は実データに合わせて8/9のみ受理し（9はu-bloxが付ける余剰word）、10以上はコメントと回帰テストで拒否する。
+- **FreeRTOS exampleの出力競合**: RXタスク（集約済み南海トラフ）とOutputタスクが同じ `Serial` に書いていたため、JSON 1通・統計行・起動行をFreeRTOSミューテックスで直列化した。
+  キューは引き続き `Message` のバイトコピーで、payloadがtrivially copyableで所有ポインタを持たないこと（標準のコピー意味論ではなくオブジェクト表現のコピーとして扱う）、借用ポインタを持つ集約済み南海トラフを載せないことをコメント化した。
+  `xTaskCreatePinnedToCore` を使うためESP32専用であることも明示した。
+- **レビュー指摘（計測・サンプル）を反映**: `test/bench/avr/shim/Arduino.h` の `Print::print()` を実コア同様に `write()` へ流した。
+  従来は空実装だったためLTOが `writeUint32` / `writeUint64` の桁変換など「出力を作る側」の処理ごと削除でき、計測したFlashが実スケッチより小さかった。
+  これでJSONの区切り・`null`・エスケープ列の生リテラルが `.data`（SRAM）に現れたため、`writeRaw(Print&, JsonKey)` を追加して `AZARAC_KEY` 経由でFlashに置いた。
+  最終実測（`make -C test bench`）: Uno 15,738B / 142B、Mega 148,552B / 892B、Mega LTO 144,444B / 892B。
+  `examples/rtos_freertos` のミューテックスは `xSemaphoreCreateMutexStatic()` + `StaticSemaphore_t` にしてFreeRTOSヒープを消費しない。
+  PRで追加した英語コメントは日本語に揃えた。
+- **テスト・ドキュメント整理**: JSON DCXシリアライザのB4ブロックのインデントを直し、未使用の `has()` オーバーロードを削除した。
+  テスト件数を418ケース / 10,500アサーションに更新し、NMEAのsvid範囲（64–99拒否、0–52は契約外）を `architecture.md` / `json-formats.md` に追記した。
+- **NMEA `$QZQSM` のSatellite IDを仕様どおり2桁に限定した**: 仕様のSatellite IDはPRN下位6bitの2桁10進（IS-QZSS-DCR-017 §4.3.1 / DCX-004 §4.3.1、Table 4.3.1-1）で、azarashiも長さ2以外を拒否する。
+  azaraCは任意桁数を受けていたため、3桁（例 `$QZQSM,100,…`）を通すと `| 0x80` の結果がPRN契約（181-191）の外の値（228）になり、`Frame::svid` にPRNでない値が載っていた。
+  桁数を数えて2以外を拒否するようにした。
+  あわせてテストヘルパ `makeNmeaQzqsm` がPRN（183-191）をそのまま3桁で書いていたのを、電文どおり下位6bitの2桁に落として書くよう直した（PRN 184 → `56` → 受信側で184に戻る）。
+  3桁を受けることを前提にしていた `UBX: SFRBX sv56 pattern1 - Marine` の往復テストはこれで仕様どおりの電文になった。
+- **AVRでA6/A7のオンセット時刻がa7=1094以上で誤っていた（16bit幅の静かな折り返し）**:`decodeDcx` は `(d->camf.a7 - 1u) * 60u` を `uint32_t onset_unix` へ足していたが、a7は `uint16_t` でAVRの `unsigned int` は16bitのため、この乗算は16bitで行われ `a7 > 1093` から65,535を超えて折り返していた（a7の範囲は1..10080。a7=10080なら604,740秒が14,916秒 = 週内の別の時刻になる）。
+  `onsetOffsetSec()`（`static_cast<uint32_t>` で32bitに広げる）に切り出し、同じ式が16bitに戻ったらAVRビルドが `static_assert` で落ちるようにした（ホストの `int` は32bitなので、この欠陥はホストテストでは決して現れない）。
+  境界の意味（a7=1094と上限10080 = 翌週の日曜23:59）は `test/integration/test_time_resolution.cpp` で固定した。
+- **ドキュメントとコードの食い違いを修正**: `feed()` の戻り値（完成・成功・非重複の3条件、重複時は `out` をクリア）と `unsupported_reason`、`event_time` のビット範囲（`[21..40]`）、`version` とカテゴリ別のgetter（`getEew()` 等。`EewData eew` のような公開メンバは無い）をAPIリファレンスに合わせた。
+  `_label_en` が付く条件（固定リテラルキーの `AZARAC_LABEL` のみ）、降灰の `arrival_time_label`、`ex_vn` の位置（J-Alertは `jalert_target.ex_vn`）、`unsupported_msg_type` / `unsupported_category` の条件もJSON仕様に合わせた。
+  テスト件数（414 / 10,471）、`AZARAC_FLASH_BUF_SIZE` の既定（AVR既定64、非AVRでは未使用）、avr_stdシムの一覧、NankaiPageBufferのサイズ（ホスト1,168B / AVR 1,161B）、L1S規格の原本がリポジトリに無い旨も直した。
+  `platformio.ini.example` のRegistryピンは `^2.0.0`（Registryの公開版）に更新し、install手順・AVRのオプトイン・`#define` ではなくビルドフラグで指定する点をREADME / getting-startedに追記した。
+  examplesの `error_handling` / `with_sntp` の説明と出力例を実装に合わせた。
+- **AVRで `AZARAC_FLASH_BUF_SIZE` の自動選択が一部カテゴリのラベルを黙って切り詰めていた**: バッファ長は有効カテゴリから選ぶが（`src/azaraC_config.h`）、ラベルは独立したガード（`src/definition/*.h`）で有効になる。
+  選択連鎖が知っていたのはDCX/CAMF（800）・南海トラフ（540）・北西太平洋津波（80）だけで、緊急地震速報・震源（最長596B、`notification_on_disaster_prevention`）・火山（88B）・洪水（78B）は64Bに落ちていた。
+  `azarac_pgm_view` は `AZARAC_FLASH_BUF_SIZE - 1` で切り詰めるため（しかもUTF-8の途中で切れる）、`-DAZARAC_ENABLE_EEW=1` のような設定では596Bのラベルが63Bになって返っていた（実測: 63B → 修正後596B）。
+  連鎖に640（EEW/震源）と96（火山/洪水）の段を足し、`make -C test bench` に全カテゴリ組み合わせのゲートを追加した（`FLASH_BUF_OK`。既定プリセットのUno/Megaは値・RAMとも不変）。
+  Uno（`ARDUINO_AVR_UNO`）で256Bを超える構成には `#warning` を出す（プリセットは64Bなので、長いラベルを持つカテゴリを有効にした場合だけ発火する。既存の `AZARAC_NANKAI_BUFFERS` 警告と同じ扱い）。
+- **ラベル長ゲート（`check_flash_buf.py`）がフレーム内のORをANDとして読んでいた**: 生成ヘッダのガードは `(AZARAC_ENABLE_VOLCANO || AZARAC_ENABLE_ASH_FALL) && (AZARAC_LANG_JA)` のようにフレーム内がOR・フレーム間がANDだが、スキャナは開いているフレームのカテゴリを1つの集合に統合し、`needed` がその全要素の有効を要求していた。
+  片方だけ有効な構成（`-DAZARAC_ENABLE_VOLCANO=1`）が選ぶ表を検査対象から落としていた（実測: 12,288構成中3,136構成で要求長を過小評価。`VOLCANO` のみの構成で47B → 58B）。
+  フレームごとにOR集合を保って判定するようにし、最小余裕3B（Uno・`ASH_FALL`＋英語）で全構成が収まることを確認した。
+  現時点で実際に切り詰められる構成は無く、ゲートの見逃し余地を塞ぐ修正。
+- **switch戦略のラベルがLTOでSRAMへ落ち、MegaのDCX/CAMF構成が実機でビルドできなかった**: 生成ヘッダはswitchの各caseに `static const char s[] AZARAC_PROGMEM = "..."` を関数内に置いていた。
+  Arduino AVRコアは `-flto` でビルドするので、inline関数内のstatic（one-only）では `__section__` が落ちて `.rodata` へ移り、avr-libcのスクリプトがそれを `.data`（SRAM）に置く（最小再現: 同じ属性の配列が、名前空間スコープならLTO有無どちらでもFlash、inline関数内ならLTO有りのときだけRAM。節名を固定しても変わらないので、名前ではなくone-onlyの扱いの問題）。
+  実機実測（arduino-cli 1.5.2 + arduino:avr 1.8.8 + atmel 7.3.0、ATmega2560 + `-DAZARAC_AVR_LARGE_FLASH=1`、`examples/basic_nmea`）: RAM 30,236B（上限8,192B）で `data section exceeds available space in board`、DCX無しの既定構成は2,004Bで通っていた。
+  `scripts/gen/gen_definitions.py` の `switch_labels()` がcaseリテラルをテーブルごとの名前空間スコープ配列（`<GUARD>_C<key>[]`）として出すようにし、宣言ごとの節（`__COUNTER__`）と `--gc-sections` の粒度はそのまま保つ。
+  同じ実機構成でRAM 30,236B → 4,908B、フラッシュは143,432Bで不変、far参照（elpm/RAMPZ）も不変。
+  定義ヘッダは再生成済み（生成器の出力は冪等）。
+  ベンチのLTO画像も29,042B → 3,718B（LTO無し3,714B）になり、`autoresearch.sh` はLTO画像とLTO無し画像の差が64Bを超えたときに報告する（ゲートにはしない）。
+  ラベルは1,409,708照会で不変（`labels.golden`）、`AVR_TABLE_BYTES` 300,827B・既定AVR構成・Unoも不変。
+- **64KiB超のAVRで、定義テーブルがArduinoコア自身のPROGMEMを16bit窓の外へ押し出していた**: avr-libcのリンカスクリプトはprogmemクラスタ（`*(.progmem.gcc*)` / `*(.progmem*)`）を `.text` の先頭にリンク順で並べ、Arduinoは `core.a` を最後にリンクする。
+  `FLASHEND > 0xFFFF` のデバイスで116KiBの定義テーブルがそこに置かれると、コアの `digital_pin_to_port_PGM` などが64KiB以上へ移動し、16bitの `pgm_read_byte(&table[pin])` が届かなくなる（`pinMode`/`digitalWrite` が誤ったポートを読む。実測: コア模擬PROGMEMが0x19F46、すなわちテーブルの直後）。
+  `AZARAC_PROGMEM` を `.text.azaraC.<n>`（`*(.text.*)` クラスタ。progmemクラスタより後ろ）へ移した（宣言ごとに `__COUNTER__` で節名を分け、`-fdata-sections` と同じ `--gc-sections` 粒度を保つ。1節にまとめると、そのTUの1表が参照されただけで節全体が残り、関数内の静的リテラル（one-only/weak）は通常の配列と同居もできない）。
+  `.progmemx.*` は使わない — そのクラスタはbinutils 2.29以降（PR 21849）のスクリプトにしか無く、atmel 2.26（Ubuntuの `binutils-avr` もArduino同梱のツールチェーンもこれ）では広い `*(.progmem*)` に取り込まれて同じ失敗に戻る（実測0x19F46）。
+  64KiB以下のデバイスは従来どおり `PROGMEM`。
+  実測（ATmega2560 + DCX/CAMF + SEISMIC/TSUNAMI）: コア模擬PROGMEMのアドレス0x19F46 → 0x0368（binutils 2.30のスクリプトでも2.26形でも同じ値）、RAM 3,714Bは不変、フラッシュは節の整列で +2B（144,804B → 144,806B。Unoは16,874B / 654B）。
+  `autoresearch.sh` がコア模擬オブジェクト（`test/bench/avr/core_progmem.c`）を最後にリンクしてこのアドレスをゲートする。
+- **`gen_definitions.py` の書き込みが一過性のOSErrorで落ちると、生成が途中で止まったまま古いヘッダが残る**: ファイルスキャナが新規ファイルを一時的に掴むWindowsで `OSError(EINVAL)` が出るため、5回まで再試行する（`write_file`）。
+  CI（Linux）では発生しない。
 
 ## [2.1.0] - 2026-11-28
 

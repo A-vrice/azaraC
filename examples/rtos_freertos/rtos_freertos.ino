@@ -6,7 +6,7 @@
 //   GND             → GND
 //
 // 設定 (u-blox):
-//   CFG-MSGOUT-NMEA_ID_GGA_UART1 = 1 //NMEAの場合
+//   CFG-MSGOUT-NMEA_ID_QZQSM_UART1 = 1 //NMEAの場合（$QZQSM を出す。GGA は測位文で災危通報を含まない）
 //   CFG-MSGOUT-UBX_RXM_SFRBX_UART1 = 1 //UBXの場合
 //   CFG-SIGNAL-QZSS_L1S_ENA      = 1
 //   CFG-UART1-BAUDRATE            = 9600
@@ -38,7 +38,8 @@ static constexpr uint32_t kOutputTaskStackSize = 4096;
 static constexpr UBaseType_t kRxTaskPriority = 2;
 static constexpr UBaseType_t kOutputTaskPriority = 1;
 
-// C3/C6 は UART0 のピンを避ける。S3/WROVER 等は配線に合わせて変更する。
+// ピン定義 (ボード別)。C3 DevKitM-1 は GPIO4/5（20/21 は UART0）、C6 は GPIO4/5（16/17 は UART0）、classic ESP32 は GPIO16/17（UART2 既定）。
+// S3 など他の ESP32 系はボードの配線に合わせて変更する。
 #if defined(ARDUINO_ESP32C3_DEV) || defined(CONFIG_IDF_TARGET_ESP32C3)
 #define RX_PIN 4
 #define TX_PIN 5
@@ -52,15 +53,16 @@ static constexpr UBaseType_t kOutputTaskPriority = 1;
 #define SERIAL_GNSS Serial1
 
 
-// Message はバイトコピーせず、静的スロットをコピー代入しインデックスだけをキューへ渡す。
+// Message はコピー ctor/dtor を持つため、FreeRTOS キューのバイトコピーには載せない。
+// 固定スロットを静的確保し、ready/free のインデックスキューで所有権をやり取りする。
 // Nankai の aggregated_text_ptr は Parser 内部への借用ポインタなのでキューには載せない（processByte を参照）。
-static azaraC::Message g_messageSlots[kQueueSize];
+static QueueHandle_t g_readyQueue = nullptr;
+static QueueHandle_t g_freeQueue = nullptr;
 static StaticQueue_t g_readyQueueBuffer;
 static StaticQueue_t g_freeQueueBuffer;
 static uint8_t g_readyQueueStorage[kQueueSize];
 static uint8_t g_freeQueueStorage[kQueueSize];
-static QueueHandle_t g_readyQueue = nullptr;
-static QueueHandle_t g_freeQueue = nullptr;
+static azaraC::Message g_messageSlots[kQueueSize];
 
 // Serial は RX タスク（集約済み南海トラフ）と Output タスク（キュー・統計）の両方から書く。
 // 1 レコードが途中で混ざらないよう、JSON 1 通・統計行・起動行を丸ごとミューテックスで囲む。
@@ -119,6 +121,7 @@ static void processByte(uint8_t b, azaraC::Parser& parser) {
             return;
         }
 #endif
+        // 空きスロットを取得し、Message のコピー代入で所有権を移す（バイトコピーしない）。
         uint8_t index = 0;
         if (xQueueReceive(g_freeQueue, &index, 0) != pdTRUE) {
             g_stats.queueFullErrors++;
@@ -143,7 +146,7 @@ static void uartRxTask(void* pvParameters) {
     printLine(F("[RTOS] UART RX task started"));
 
     for (;;) {
-        g_Parser.updateClock();  // 無受信期間も時計を観測する
+        g_Parser.updateClock();  // 無受信期間でも 32 bit 時刻の折り返しを観測する
         size_t Available = SERIAL_GNSS.available();
         if (Available > 0) {
             size_t toRead = (Available < kUartBufferSize) ? Available : kUartBufferSize;
@@ -167,7 +170,7 @@ static void outputTask(void* pvParameters) {
     printLine(F("[RTOS] Output task started"));
 
     for (;;) {
-        // 出力が終わるまでスロットを保持する。
+        // ready キューのインデックスを待機し、スロットの Message を出力して free に戻す。
         if (xQueueReceive(g_readyQueue, &index, pdMS_TO_TICKS(100)) == pdTRUE) {
             printJson(g_messageSlots[index]);
             (void)xQueueSend(g_freeQueue, &index, 0);

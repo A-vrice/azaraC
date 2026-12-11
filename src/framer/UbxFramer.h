@@ -2,7 +2,7 @@
 // u-blox 受信機の UBX-RXM-SFRBX（class=0x02, id=0x13）を解析する。
 // QZSS L1S のサブフレームのみ受け付ける（gnssId=5、sigId∈{0,1}）。
 
-#include "IFramer.h"
+#include "../IFramer.h"
 
 namespace azaraC {
 namespace internal {
@@ -15,8 +15,9 @@ public:
 private:
     enum class St : uint8_t {
         SYNC1, SYNC2, CLASS, ID,
-        LEN_L, LEN_H, PAYLOAD, CK_A, CK_B
+        LEN_L, LEN_H, PAYLOAD, SKIP_PAYLOAD, CK_A, CK_B
     };
+    static constexpr uint16_t kMaxSkipPayloadLen = 64;
 
     St      _st    = St::SYNC1;
     uint8_t _class = 0;
@@ -24,7 +25,9 @@ private:
     uint16_t _len  = 0;
     uint16_t _pos  = 0;
     uint8_t  _ck_a = 0, _ck_b = 0;
-    uint8_t  _buf[64] = {};   // SFRBX payload = ヘッダ 8 B + 4 B × 8/9 word（40/44 B）、余裕を見て 64
+    uint8_t  _limit = 0;  // PAYLOAD/SKIP_PAYLOAD の読み捨て上限 (min(_len, 8+numWords*4))
+    bool     _suspect = false;  // numWords と LEN の不一致を検出済み (ヘッダが信用できない)
+    uint8_t  _buf[44] = {};   // SFRBX payload = ヘッダ 8 B + 4 B × 8/9 word（最大 44 B）
 
     bool parse(Frame& out);
 };

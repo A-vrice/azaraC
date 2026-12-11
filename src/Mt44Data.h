@@ -97,7 +97,7 @@ struct DecodedEllipseCore {
     int32_t lon_microdeg;              // microdegrees (×1,000,000)
     int32_t semi_major_m;              // meters (×1,000 from km)
     int32_t semi_minor_m;              // meters (×1,000 from km)
-    int32_t azimuth_decideg;           // decidegrees (×100,000)
+    int32_t azimuth_microdeg;           // microdegrees (×1,000,000)
 };
 
 struct DecodedEllipse : DecodedEllipseCore {

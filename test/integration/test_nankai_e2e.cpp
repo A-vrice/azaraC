@@ -5,6 +5,7 @@
 #include "../src/internal/NankaiPageBuffer.h"
 #include "../src/Parser.h"
 #include "../test_helpers.h"
+#include "ParserTestHook.h"
 
 using namespace azaraC::internal;
 
@@ -15,7 +16,7 @@ std::string makeSinglePageNmea(uint8_t info_code) {
     uint8_t bits[32] = {};
     setBits(bits, 0, 8, 0x53);
     setBits(bits, 8, 6, 43);
-    setBits(bits, 14, 3, 1);
+    setBits(bits, 14, 3, 2);
     setBits(bits, 17, 4, 4);
     setBits(bits, 53, 4, info_code);
     setBits(bits, 201, 6, 1);
@@ -83,7 +84,7 @@ TEST_CASE("Nankai E2E: Text extraction from single page") {
     uint8_t bits[32] = {};
     setBits(bits, 0, 8, 0x53);
     setBits(bits, 8, 6, 43);
-    setBits(bits, 14, 3, 1);
+    setBits(bits, 14, 3, 2);
     setBits(bits, 17, 4, 4);
     setBits(bits, 53, 4, 1);
     const char* text = "Test";
@@ -133,7 +134,7 @@ TEST_CASE("Nankai E2E: page bounds are rejected") {
         uint8_t bits[32] = {};
         setBits(bits, 0, 8, 0x53);
         setBits(bits, 8, 6, 43);
-        setBits(bits, 14, 3, 1);
+        setBits(bits, 14, 3, 2);
         setBits(bits, 17, 4, 4);
         setBits(bits, 53, 4, 1);
         setBits(bits, 201, 6, c.page);
@@ -163,7 +164,7 @@ TEST_CASE("Nankai E2E: Page tracking with single page") {
     uint8_t bits[32] = {};
     setBits(bits, 0, 8, 0x53);
     setBits(bits, 8, 6, 43);
-    setBits(bits, 14, 3, 1);
+    setBits(bits, 14, 3, 2);
     setBits(bits, 17, 4, 4);
     setBits(bits, 53, 4, 5);
     setBits(bits, 201, 6, 1);
@@ -202,11 +203,11 @@ static void buildNankaiPage(uint8_t page_num, uint8_t total_pages, uint8_t info_
                             const uint8_t* text, uint8_t text_len, uint8_t* bits,
                             uint8_t rt_month = 0, uint8_t rt_day = 0,
                             uint8_t rt_hour = 0, uint8_t rt_minute = 0,
-                            uint8_t information_type = 0) {
+                            uint8_t information_type = 0, uint8_t report_classification = 2) {
     memset(bits, 0, 32);
     setBits(bits, 0, 8, 0x53);       // Preamble
     setBits(bits, 8, 6, 43);         // msg_type
-    setBits(bits, 14, 3, 1);         // report_classification = 1 (訓練)
+    setBits(bits, 14, 3, report_classification); // Rc: 2=実警報, 7=訓練/試験
     setBits(bits, 17, 4, 4);         // disaster_category = 4 (Nankai)
     // report_time: bit 21 から month(4)+day(5)+hour(5)+minute(6)
     setBits(bits, 21, 4, rt_month);
@@ -230,7 +231,99 @@ static void buildNankaiPage(uint8_t page_num, uint8_t total_pages, uint8_t info_
 // 唯一の正は test/data/nankai_vectors.json（nankai_pages_generated.h として生成される）。ページデータを手で編集せず、ヘッダを再生成すること。
 #include "../data/nankai_pages_generated.h"
 
-TEST_CASE("Nankai E2E: getNankaiBuffer exposes an incomplete buffer") {
+TEST_CASE("Nankai E2E: Rc separates training from a real alert") {
+    azaraC::Parser parser;
+    azaraC::Message msg;
+    uint8_t bits[32];
+
+    const uint8_t drill[] = {'D', 'R', 'I', 'L', 'L'};
+    buildNankaiPage(1, 1, 1, drill, sizeof(drill), bits,
+                    /*rt_month=*/6, /*rt_day=*/15, /*rt_hour=*/12, /*rt_minute=*/30,
+                    /*information_type=*/0, /*report_classification=*/7);
+    CHECK(feedAll(parser, msg, makeNmeaQzqsm(58, bits)));
+
+    const uint8_t real[] = {'R', 'E', 'A', 'L'};
+    buildNankaiPage(1, 1, 1, real, sizeof(real), bits,
+                    /*rt_month=*/6, /*rt_day=*/15, /*rt_hour=*/12, /*rt_minute=*/30,
+                    /*information_type=*/0, /*report_classification=*/2);
+    CHECK(feedAll(parser, msg, makeNmeaQzqsm(58, bits)));
+
+    const azaraC::Mt43Data* mt43 = msg.getMt43();
+    REQUIRE(mt43 != nullptr);
+    CHECK(mt43->report_classification == 2);
+    const azaraC::NankaiData* nankai = mt43->getNankai();
+    REQUIRE(nankai != nullptr);
+    REQUIRE(nankai->is_aggregated);
+    CHECK(std::string(nankai->aggregated_text_ptr, nankai->aggregated_len) == "REAL");
+}
+
+#if AZARAC_NANKAI_BUFFERS >= 2
+TEST_CASE("Nankai E2E: training and real pages do not share an aggregate buffer") {
+    azaraC::Parser parser;
+    azaraC::Message msg;
+    uint8_t bits[32];
+    const uint8_t drill[] = {'D', 'R', 'I', 'L', 'L'};
+    const uint8_t real1[] = {'R', 'E', 'A', 'L', '1'};
+    const uint8_t real2[] = {'R', 'E', 'A', 'L', '2'};
+
+    buildNankaiPage(1, 2, 1, drill, sizeof(drill), bits, 6, 15, 12, 30, 0, 7);
+    CHECK_FALSE(feedAll(parser, msg, makeNmeaQzqsm(58, bits)));
+    buildNankaiPage(1, 2, 1, real1, sizeof(real1), bits, 6, 15, 12, 30, 0, 2);
+    CHECK_FALSE(feedAll(parser, msg, makeNmeaQzqsm(58, bits)));
+    buildNankaiPage(2, 2, 1, real2, sizeof(real2), bits, 6, 15, 12, 30, 0, 2);
+    CHECK(feedAll(parser, msg, makeNmeaQzqsm(58, bits)));
+
+    const azaraC::NankaiData* nankai = msg.getMt43()->getNankai();
+    REQUIRE(nankai != nullptr);
+    REQUIRE(nankai->is_aggregated);
+    CHECK(std::string(nankai->aggregated_text_ptr, nankai->aggregated_len) == "REAL1REAL2");
+}
+#endif
+
+#if AZARAC_NANKAI_BUFFERS >= 2
+TEST_CASE("Nankai E2E: training and real both complete when fully interleaved (BUFFERS>=2)") {
+    azaraC::Parser parser;
+    azaraC::Message msg;
+    uint8_t bits[32];
+    const uint8_t d1[] = {'D', '1'}, d2[] = {'D', '2'};
+    const uint8_t r1[] = {'R', '1'}, r2[] = {'R', '2'};
+    // 訓練(Rc=7)と実警報(Rc=2)を完全交互に到着させる。別バッファなので両方完成する。
+    buildNankaiPage(1, 2, 1, d1, sizeof(d1), bits, 6, 15, 12, 30, 0, 7);
+    CHECK_FALSE(feedAll(parser, msg, makeNmeaQzqsm(58, bits)));
+    buildNankaiPage(1, 2, 1, r1, sizeof(r1), bits, 6, 15, 12, 30, 0, 2);
+    CHECK_FALSE(feedAll(parser, msg, makeNmeaQzqsm(58, bits)));
+    buildNankaiPage(2, 2, 1, d2, sizeof(d2), bits, 6, 15, 12, 30, 0, 7);
+    REQUIRE(feedAll(parser, msg, makeNmeaQzqsm(58, bits)));   // 訓練が完成
+    CHECK(std::string(msg.getMt43()->getNankai()->aggregated_text_ptr,
+                      msg.getMt43()->getNankai()->aggregated_len) == "D1D2");
+    buildNankaiPage(2, 2, 1, r2, sizeof(r2), bits, 6, 15, 12, 30, 0, 2);
+    REQUIRE(feedAll(parser, msg, makeNmeaQzqsm(58, bits)));   // 実警報が完成
+    CHECK(std::string(msg.getMt43()->getNankai()->aggregated_text_ptr,
+                      msg.getMt43()->getNankai()->aggregated_len) == "R1R2");
+}
+#endif
+
+#if AZARAC_NANKAI_BUFFERS == 1
+TEST_CASE("Nankai E2E: BUFFERS=1 protects a real alert from interleaved training") {
+    azaraC::Parser parser;
+    azaraC::Message msg;
+    uint8_t bits[32];
+    const uint8_t d1[] = {'D', '1'}, d2[] = {'D', '2'};
+    const uint8_t r1[] = {'R', '1'}, r2[] = {'R', '2'};
+    buildNankaiPage(1, 2, 1, d1, sizeof(d1), bits, 6, 15, 12, 30, 0, 7);
+    CHECK_FALSE(feedAll(parser, msg, makeNmeaQzqsm(58, bits)));
+    buildNankaiPage(1, 2, 1, r1, sizeof(r1), bits, 6, 15, 12, 30, 0, 2);
+    CHECK_FALSE(feedAll(parser, msg, makeNmeaQzqsm(58, bits)));
+    buildNankaiPage(2, 2, 1, d2, sizeof(d2), bits, 6, 15, 12, 30, 0, 7);
+    CHECK_FALSE(feedAll(parser, msg, makeNmeaQzqsm(58, bits)));
+    buildNankaiPage(2, 2, 1, r2, sizeof(r2), bits, 6, 15, 12, 30, 0, 2);
+    REQUIRE(feedAll(parser, msg, makeNmeaQzqsm(58, bits)));
+    CHECK(std::string(msg.getMt43()->getNankai()->aggregated_text_ptr,
+                      msg.getMt43()->getNankai()->aggregated_len) == "R1R2");
+}
+#endif
+
+TEST_CASE("Nankai E2E: getNankaiProgress snapshots a matching aggregation") {
     azaraC::Parser parser;
     azaraC::Message msg;
     uint8_t bits[32];
@@ -245,13 +338,319 @@ TEST_CASE("Nankai E2E: getNankaiBuffer exposes an incomplete buffer") {
     }
     CHECK_FALSE(output);
 
-    const NankaiPageKey key{1, 0, 0, 0, 0, 0, 1};
-    const NankaiPageBuffer* buf = parser.getNankaiBuffer(key);
-    REQUIRE(buf != nullptr);
-    CHECK_FALSE(buf->isComplete());
-    CHECK(buf->total_pages == 2);
-    CHECK(buf->received_count == 1);
+    const NankaiEventKey key{1, 0, 0, 0, 0, 0, 2};
+    NankaiProgress partial;
+    REQUIRE(parser.getNankaiProgress(key, partial));
+    CHECK_FALSE(partial.isComplete());
+    CHECK(partial.total_pages == 2);
+    CHECK(partial.original_total_pages == 2);
+    CHECK(partial.received_count == 1);
+    CHECK_FALSE(partial.truncated);
+    NankaiProgress progress;
+    CHECK_FALSE(parser.getNankaiProgress(NankaiEventKey{1, 0, 0, 0, 0, 0, 7}, progress));
+    CHECK_FALSE(parser.getNankaiProgress(NankaiEventKey{1, 0, 0, 0, 0, 2, 2}, progress));
+
+    buildNankaiPage(2, 2, 1, text, sizeof(text), bits);
+    REQUIRE(feedAll(parser, msg, makeNmeaQzqsm(58, bits)));
+    REQUIRE(parser.getNankaiProgress(key, progress));
+    CHECK(progress.isComplete());
+    CHECK(progress.received_count == 2);
+    parser.reset();
+    CHECK_FALSE(parser.getNankaiProgress(key, progress));
+    CHECK(progress.isComplete());
+    CHECK(partial.received_count == 1);
 }
+
+// 借用ポインタの寿命（H2）: 集約完了後に Message を値コピーしても、aggregated_text_ptr は
+// Parser 内部の NankaiPageBuffer を指したまま。別事象を feed() するとバッファが再利用され、
+// コピー側は「別の警報文」を読む。docs/api-reference.md の注意書きと同じ契約を回帰で固定する。
+TEST_CASE("Nankai E2E: copied Message keeps a borrowed pointer into Parser storage") {
+    azaraC::Parser parser;
+    azaraC::Message msg;
+    uint8_t bits[32];
+
+    auto feedOnePage = [&](uint8_t info_code, const char* text, uint8_t len, uint8_t minute = 30) {
+        buildNankaiPage(1, 1, info_code,
+                        reinterpret_cast<const uint8_t*>(text), len, bits,
+                        /*rt_month=*/6, /*rt_day=*/15, /*rt_hour=*/12, /*rt_minute=*/minute);
+        const std::string nmea = makeNmeaQzqsm(58, bits);
+        for (char c : nmea) {
+            if (parser.feed(static_cast<uint8_t>(c), msg, 0)) return true;
+        }
+        return false;
+    };
+
+    REQUIRE(feedOnePage(5, "FIRST-EVENT-TEXT", 16));
+    const azaraC::Mt43Data* mt43 = msg.getMt43();
+    REQUIRE(mt43 != nullptr);
+    const azaraC::NankaiData* first = mt43->getNankai();
+    REQUIRE(first != nullptr);
+    REQUIRE(first->is_aggregated);
+    REQUIRE(first->aggregated_text_ptr != nullptr);
+    const char* borrowed = first->aggregated_text_ptr;
+    CHECK(std::string(borrowed, first->aggregated_len) == "FIRST-EVENT-TEXT");
+
+    // 値コピー: ポインタはそのまま複製される（所有権は移らない）。
+    azaraC::Message copy = msg;
+    const azaraC::Mt43Data* copyMt43 = copy.getMt43();
+    REQUIRE(copyMt43 != nullptr);
+    const azaraC::NankaiData* copied = copyMt43->getNankai();
+    REQUIRE(copied != nullptr);
+    CHECK(copied->aggregated_text_ptr == borrowed);   // 同じ Parser 内部を指す
+
+    // 全スロットを埋めてから別事象を送る。AZARAC_NANKAI_BUFFERS=1 なら B が A を追い出し、
+    // 4 以上なら埋めたスロットのうち最も古い A が追い出される。BUFFERS に依存せず同じ検証になる。
+    for (uint8_t i = 0; i + 1 < azaraC::internal::NankaiPageBufferManager::MAX_BUFFERS; ++i) {
+        REQUIRE(feedOnePage(7, "FILL-EVENT", 10, static_cast<uint8_t>(i + 1)));
+    }
+    REQUIRE(feedOnePage(6, "SECOND-EVENT-TXT", 16));
+
+    // コピー側は同じアドレスのまま、内容だけが別の警報文に変わる。これが H2 の実害。
+    CHECK(copied->aggregated_text_ptr == borrowed);
+    CHECK(std::string(copied->aggregated_text_ptr, copied->aggregated_len) != "FIRST-EVENT-TEXT");
+}
+
+// 一括 feed では、完成して返却候補になった集約バッファを後続ページが通常どおり再利用し得る。
+// 誤った本文を返さないためその完成通知は落とすが、後続事象のページ受理は 1 バイト版と同じに保つ。
+TEST_CASE("Nankai E2E: bulk feed suppresses invalidated output and keeps later pages") {
+    azaraC::Parser parser;
+    azaraC::Message msg;
+    uint8_t bits[32];
+
+    auto nmeaPage = [&](uint8_t page, uint8_t total, uint8_t info_code,
+                        const uint8_t* text, uint8_t text_len, uint8_t minute) {
+        buildNankaiPage(page, total, info_code, text, text_len, bits,
+                        /*rt_month=*/6, /*rt_day=*/15, /*rt_hour=*/12, minute,
+                        /*information_type=*/0, /*report_classification=*/2);
+        return makeNmeaQzqsm(58, bits);
+    };
+
+    // 先に未完成の実警報で空きを埋め、A が完成した時点で全スロットを占有した状態にする。
+    for (uint8_t i = 0; i + 1 < azaraC::internal::NankaiPageBufferManager::MAX_BUFFERS; ++i) {
+        const uint8_t filler[] = {static_cast<uint8_t>('F'), static_cast<uint8_t>('0' + i)};
+        CHECK_FALSE(feedAll(parser, msg, nmeaPage(1, 2, 7, filler, sizeof(filler), i)));
+    }
+
+    const uint8_t a1[] = {'A', '1'};
+    const uint8_t a2[] = {'A', '2'};
+    CHECK_FALSE(feedAll(parser, msg, nmeaPage(1, 2, 5, a1, sizeof(a1), 30)));
+
+    // A の最終ページで完成させ、その直後に別事象 C の最初のページを同じ一括入力へ入れる。
+    // A は完成済みなので通常方針では最優先で追い出され、返却候補の本文は無効になる。
+    std::string bulk = nmeaPage(2, 2, 5, a2, sizeof(a2), 30);
+    const uint8_t c1[] = {'C', '1'};
+    bulk += nmeaPage(1, 2, 6, c1, sizeof(c1), 31);
+
+    CHECK_FALSE(parser.feed(reinterpret_cast<const uint8_t*>(bulk.data()), bulk.size(), msg, 0));
+    CHECK_FALSE(msg.valid);
+
+    // C の最初のページは捨てられていないので、次の呼び出しの最終ページで完成する。
+    const uint8_t c2[] = {'C', '2'};
+    REQUIRE(feedAll(parser, msg, nmeaPage(2, 2, 6, c2, sizeof(c2), 31)));
+    const azaraC::NankaiData* nankai = msg.getMt43()->getNankai();
+    REQUIRE(nankai != nullptr);
+    REQUIRE(nankai->is_aggregated);
+    CHECK(std::string(nankai->aggregated_text_ptr, nankai->aggregated_len) == "C1C2");
+
+    // 抑制した A は通知済みとして残さないので、全ページの再送で改めて出力できる。
+    CHECK_FALSE(feedAll(parser, msg, nmeaPage(1, 2, 5, a1, sizeof(a1), 30)));
+    REQUIRE(feedAll(parser, msg, nmeaPage(2, 2, 5, a2, sizeof(a2), 30)));
+    nankai = msg.getMt43()->getNankai();
+    REQUIRE(nankai != nullptr);
+    REQUIRE(nankai->is_aggregated);
+    CHECK(std::string(nankai->aggregated_text_ptr, nankai->aggregated_len) == "A1A2");
+}
+
+#if AZARAC_NANKAI_BUFFERS == 1
+TEST_CASE("Nankai E2E: bulk feed detects same-slot replacement") {
+    azaraC::Parser parser;
+    azaraC::Message msg;
+    uint8_t bits[32];
+
+    auto nmeaPage = [&](uint8_t page, uint8_t total, uint8_t info_code,
+                        const uint8_t* text, uint8_t text_len, uint8_t minute) {
+        buildNankaiPage(page, total, info_code, text, text_len, bits,
+                        6, 15, 12, minute, 0, 2);
+        return makeNmeaQzqsm(58, bits);
+    };
+
+    const uint8_t a1[] = {'A', '1'};
+    const uint8_t a2[] = {'A', '2'};
+    const uint8_t x2[] = {'X', '2'};
+    const uint8_t c1[] = {'C', '1'};
+    CHECK_FALSE(feedAll(parser, msg, nmeaPage(1, 2, 5, a1, sizeof(a1), 31)));
+
+    // 単一バッファで A の完成直後に C へ再利用させ、その C を同じ鍵の A で再度置き換える。
+    std::string bulk = nmeaPage(2, 2, 5, a2, sizeof(a2), 31);
+    bulk += nmeaPage(1, 2, 6, c1, sizeof(c1), 32);
+    bulk += nmeaPage(1, 2, 5, a1, sizeof(a1), 31);
+    bulk += nmeaPage(2, 2, 5, x2, sizeof(x2), 31);
+
+#if AZARAC_ENABLE_DEDUP
+    CHECK_FALSE(parser.feed(reinterpret_cast<const uint8_t*>(bulk.data()), bulk.size(), msg, 0));
+    CHECK_FALSE(msg.valid);
+
+    // 未通知の置換本文を残さないので、元の本文の全ページ再送で通知できる。
+    CHECK_FALSE(feedAll(parser, msg, nmeaPage(1, 2, 5, a1, sizeof(a1), 31)));
+    REQUIRE(feedAll(parser, msg, nmeaPage(2, 2, 5, a2, sizeof(a2), 31)));
+    const azaraC::NankaiData* nankai = msg.getMt43()->getNankai();
+    REQUIRE(nankai != nullptr);
+    REQUIRE(nankai->is_aggregated);
+    CHECK(std::string(nankai->aggregated_text_ptr, nankai->aggregated_len) == "A1A2");
+#else
+    // dedup 無効では同じスロットで後から完成した本文が最新の返却候補になる。
+    REQUIRE(parser.feed(reinterpret_cast<const uint8_t*>(bulk.data()), bulk.size(), msg, 0));
+    REQUIRE(msg.valid);
+    const azaraC::NankaiData* nankai = msg.getMt43()->getNankai();
+    REQUIRE(nankai != nullptr);
+    REQUIRE(nankai->is_aggregated);
+    CHECK(std::string(nankai->aggregated_text_ptr, nankai->aggregated_len) == "A1X2");
+#endif
+}
+#endif
+
+#if AZARAC_NANKAI_BUFFERS >= 2
+TEST_CASE("Nankai E2E: bulk feed handles output re-aggregated in another slot") {
+    azaraC::Parser parser;
+    azaraC::Message msg;
+    uint8_t bits[32];
+
+    auto nmeaPage = [&](uint8_t page, uint8_t total, uint8_t info_code,
+                        const uint8_t* text, uint8_t text_len, uint8_t minute) {
+        buildNankaiPage(page, total, info_code, text, text_len, bits,
+                        /*rt_month=*/6, /*rt_day=*/15, /*rt_hour=*/12, minute,
+                        /*information_type=*/0, /*report_classification=*/2);
+        return makeNmeaQzqsm(58, bits);
+    };
+
+    // 2 より多い構成でも満杯にし、残りを未完成の B と A の最初のページで埋める。
+    for (uint8_t i = 0; i + 2 < azaraC::internal::NankaiPageBufferManager::MAX_BUFFERS; ++i) {
+        const uint8_t filler[] = {static_cast<uint8_t>('F'), static_cast<uint8_t>('0' + i)};
+        CHECK_FALSE(feedAll(parser, msg, nmeaPage(1, 2, static_cast<uint8_t>(8 + (i % 8)), filler,
+                                                   sizeof(filler), static_cast<uint8_t>(40 + (i / 8)))));
+    }
+    const uint8_t b1[] = {'B', '1'};
+    const uint8_t a1[] = {'A', '1'};
+    const uint8_t a2[] = {'A', '2'};
+    const uint8_t c1[] = {'C', '1'};
+    CHECK_FALSE(feedAll(parser, msg, nmeaPage(1, 2, 4, b1, sizeof(b1), 30)));
+    CHECK_FALSE(feedAll(parser, msg, nmeaPage(1, 2, 5, a1, sizeof(a1), 31)));
+
+    // A が完成した直後に C がそのスロットを使い、再送された A は別スロットで再完成する。
+    std::string bulk = nmeaPage(2, 2, 5, a2, sizeof(a2), 31);
+    bulk += nmeaPage(1, 2, 6, c1, sizeof(c1), 32);
+    bulk += nmeaPage(1, 2, 5, a1, sizeof(a1), 31);
+    bulk += nmeaPage(2, 2, 5, a2, sizeof(a2), 31);
+
+#if AZARAC_ENABLE_DEDUP
+    CHECK_FALSE(parser.feed(reinterpret_cast<const uint8_t*>(bulk.data()), bulk.size(), msg, 0));
+    CHECK_FALSE(msg.valid);
+
+    // 通知できなかった再集約は残さないので、全ページの再送で改めて通知できる。
+    CHECK_FALSE(feedAll(parser, msg, nmeaPage(1, 2, 5, a1, sizeof(a1), 31)));
+    REQUIRE(feedAll(parser, msg, nmeaPage(2, 2, 5, a2, sizeof(a2), 31)));
+#else
+    // dedup 無効では別スロットでの再完成自体が最新の返却候補になる。
+    REQUIRE(parser.feed(reinterpret_cast<const uint8_t*>(bulk.data()), bulk.size(), msg, 0));
+    REQUIRE(msg.valid);
+#endif
+    const azaraC::NankaiData* nankai = msg.getMt43()->getNankai();
+    REQUIRE(nankai != nullptr);
+    REQUIRE(nankai->is_aggregated);
+    CHECK(std::string(nankai->aggregated_text_ptr, nankai->aggregated_len) == "A1A2");
+}
+#endif
+
+#if AZARAC_NANKAI_BUFFERS >= 2
+TEST_CASE("Nankai E2E: bulk feed handles a same-length different re-aggregate") {
+    azaraC::Parser parser;
+    azaraC::Message msg;
+    uint8_t bits[32];
+
+    auto nmeaPage = [&](uint8_t page, uint8_t total, uint8_t info_code,
+                        const uint8_t* text, uint8_t text_len, uint8_t minute) {
+        buildNankaiPage(page, total, info_code, text, text_len, bits,
+                        6, 15, 12, minute, 0, 2);
+        return makeNmeaQzqsm(58, bits);
+    };
+
+    for (uint8_t i = 0; i + 2 < azaraC::internal::NankaiPageBufferManager::MAX_BUFFERS; ++i) {
+        const uint8_t filler[] = {static_cast<uint8_t>('F'), static_cast<uint8_t>('0' + i)};
+        CHECK_FALSE(feedAll(parser, msg, nmeaPage(1, 2, static_cast<uint8_t>(8 + (i % 8)), filler,
+                                                   sizeof(filler), static_cast<uint8_t>(40 + (i / 8)))));
+    }
+    const uint8_t b1[] = {'B', '1'};
+    const uint8_t a1[] = {'A', '1'};
+    const uint8_t a2[] = {'A', '2'};
+    const uint8_t x2[] = {'X', '2'};
+    const uint8_t c1[] = {'C', '1'};
+    CHECK_FALSE(feedAll(parser, msg, nmeaPage(1, 2, 4, b1, sizeof(b1), 30)));
+    CHECK_FALSE(feedAll(parser, msg, nmeaPage(1, 2, 5, a1, sizeof(a1), 31)));
+
+    std::string bulk = nmeaPage(2, 2, 5, a2, sizeof(a2), 31);
+    bulk += nmeaPage(1, 2, 6, c1, sizeof(c1), 32);
+    bulk += nmeaPage(1, 2, 5, a1, sizeof(a1), 31);
+    bulk += nmeaPage(2, 2, 5, x2, sizeof(x2), 31);
+
+#if AZARAC_ENABLE_DEDUP
+    CHECK_FALSE(parser.feed(reinterpret_cast<const uint8_t*>(bulk.data()), bulk.size(), msg, 0));
+    CHECK_FALSE(msg.valid);
+#else
+    // dedup 無効では二度目の完成自体が最新の返却候補になり、異なる本文でもその完成を返すのが正しい。
+    REQUIRE(parser.feed(reinterpret_cast<const uint8_t*>(bulk.data()), bulk.size(), msg, 0));
+    REQUIRE(msg.valid);
+    const azaraC::NankaiData* nankai = msg.getMt43()->getNankai();
+    REQUIRE(nankai != nullptr);
+    REQUIRE(nankai->is_aggregated);
+    CHECK(std::string(nankai->aggregated_text_ptr, nankai->aggregated_len) == "A1X2");
+#endif
+}
+#endif
+
+#if AZARAC_NANKAI_BUFFERS >= 2
+// 訓練の完成出力を返すために未完成の実警報を犠牲にしない。
+TEST_CASE("Nankai E2E: bulk feed keeps an in-progress real alert after training completes") {
+    azaraC::Parser parser;
+    azaraC::Message msg;
+    uint8_t bits[32];
+
+    auto nmeaPage = [&](uint8_t page, uint8_t total, uint8_t info_code,
+                        const uint8_t* text, uint8_t text_len, uint8_t minute,
+                        uint8_t classification) {
+        buildNankaiPage(page, total, info_code, text, text_len, bits,
+                        /*rt_month=*/6, /*rt_day=*/15, /*rt_hour=*/12, minute,
+                        /*information_type=*/0, classification);
+        return makeNmeaQzqsm(58, bits);
+    };
+
+    const uint8_t r1[] = {'R', '1'};
+    const uint8_t r2[] = {'R', '2'};
+    const uint8_t t1[] = {'T', '1'};
+    const uint8_t t2[] = {'T', '2'};
+    const uint8_t c1[] = {'C', '1'};
+
+    // 2 より多い構成でも満杯にしてから、残りを未完成の実警報 R と未完成の訓練 T で埋める。
+    for (uint8_t i = 0; i + 2 < azaraC::internal::NankaiPageBufferManager::MAX_BUFFERS; ++i) {
+        const uint8_t filler[] = {static_cast<uint8_t>('F'), static_cast<uint8_t>('0' + i)};
+        CHECK_FALSE(feedAll(parser, msg, nmeaPage(1, 2, static_cast<uint8_t>(8 + (i % 8)), filler,
+                                                   sizeof(filler), static_cast<uint8_t>(40 + (i / 8)), 2)));
+    }
+    CHECK_FALSE(feedAll(parser, msg, nmeaPage(1, 2, 5, r1, sizeof(r1), 30, 2)));
+    CHECK_FALSE(feedAll(parser, msg, nmeaPage(1, 2, 6, t1, sizeof(t1), 31, 7)));
+
+    // T の完成直後に新規事象 C を入れる。通常方針では完成済み T が追い出され、未完成の R は残る。
+    std::string bulk = nmeaPage(2, 2, 6, t2, sizeof(t2), 31, 7);
+    bulk += nmeaPage(1, 2, 7, c1, sizeof(c1), 32, 2);
+    CHECK_FALSE(parser.feed(reinterpret_cast<const uint8_t*>(bulk.data()), bulk.size(), msg, 0));
+
+    // R の最初のページが残っているので、最終ページで完成する。
+    REQUIRE(feedAll(parser, msg, nmeaPage(2, 2, 5, r2, sizeof(r2), 30, 2)));
+    const azaraC::NankaiData* nankai = msg.getMt43()->getNankai();
+    REQUIRE(nankai != nullptr);
+    REQUIRE(nankai->is_aggregated);
+    CHECK(std::string(nankai->aggregated_text_ptr, nankai->aggregated_len) == "R1R2");
+}
+#endif
 
 // ページ別の本文長は最初の NUL まで。NankaiPageBuffer::compactText() と同じ手順。
 // 実電文の最終ページは送信中 NUL パッドなので、集約本文は ページ数 * TEXT_PER_PAGE より短くなる。
@@ -314,16 +713,19 @@ TEST_CASE("Nankai E2E: 27-page full aggregation with real text data") {
             const azaraC::NankaiData* nankai = mt43->getNankai();
             REQUIRE(nankai != nullptr);
             CHECK(nankai->is_aggregated == true);
+            CHECK(nankai->page == 1);
             CHECK(nankai->aggregated_len == EXPECTED_AGG_LEN);
             // 既定構成で実メッセージが打ち切られないことを固定
             CHECK(nankai->truncated == false);
             CHECK(memcmp(nankai->aggregated_text_ptr, expected_body, EXPECTED_AGG_LEN) == 0);
 
-            // compactText() 後も getNankaiBuffer() 経由の長さが集約本文と一致する。
-            const NankaiPageBuffer* buf = parser.getNankaiBuffer(NankaiPageKey{5, 0, 0, 0, 0, 0, 1});
+            // compactText() 後もバッファの長さが集約本文と一致する。
+#if defined(AZARAC_TESTING) && AZARAC_TESTING
+            const NankaiPageBuffer* buf = ParserTestHook::getBuffer(parser, {5, 0, 0, 0, 0, 0, 2});
             REQUIRE(buf != nullptr);
             CHECK(buf->compacted);
             CHECK(buf->getTextLength() == EXPECTED_AGG_LEN);
+#endif
         }
     }
 
@@ -350,12 +752,14 @@ TEST_CASE("Nankai E2E: 27-page full aggregation with real text data") {
     internal::JsonSerializer::serialize(msg, sp);
     const auto& s = sp.str();
     CHECK(s.find("\"text_utf8\":") != std::string::npos);
+    CHECK(s.find("\"page\":1") != std::string::npos);
     CHECK(s.find("\"text_hex\"") == std::string::npos);
 }
 #endif // AZARAC_NANKAI_MAX_PAGES >= 27
 
 // 同じ事象を別のページ順で再受信しても再通知しない。集約メッセージの同一性はページ集合を完成させた電文ではなく事象そのもの（info_code + 報告時刻）。
 // 既定の AZARAC_NANKAI_BUFFERS=1 では事象BがAのページバッファを追い出すため、 3手目は集約が再完了して dedup の判定に到達する（バッファ数が2以上でもページ重複で再完了しないだけで、期待値は同じ0）。
+#if AZARAC_ENABLE_DEDUP
 #if AZARAC_NANKAI_MAX_PAGES >= 27
 TEST_CASE("Nankai E2E: 同一事象の再放送は再通知しない") {
     azaraC::Parser parser;
@@ -412,6 +816,7 @@ TEST_CASE("Nankai E2E: 同一 info_code + 報告時刻でも発表と取消は�
     CHECK(feedEvent(0) == 0);   // 発表の再放送は抑制される
 }
 #endif
+#endif // AZARAC_ENABLE_DEDUP
 
 // ページ内の 0x00 以降は aggregated_text に含まれず、aggregated_len が短縮される。
 
@@ -493,9 +898,11 @@ TEST_CASE("Nankai E2E: NUL byte mid-page stops aggregation at null") {
     CHECK(nankai->aggregated_text_ptr != nullptr);
     CHECK(memcmp(nankai->aggregated_text_ptr, expected_compact, EXPECTED_LEN) == 0);
 
-    const NankaiPageBuffer* buf = parser.getNankaiBuffer(NankaiPageKey{5, 0, 0, 0, 0, 0, 1});
+#if defined(AZARAC_TESTING) && AZARAC_TESTING
+    const NankaiPageBuffer* buf = ParserTestHook::getBuffer(parser, {5, 0, 0, 0, 0, 0, 2});
     REQUIRE(buf != nullptr);
     CHECK(buf->getTextLength() == EXPECTED_LEN);
+#endif
 
     // compact 済みで embedded NUL がないため JSON は text_utf8 を使う
     StringPrint sp;
@@ -574,6 +981,7 @@ TEST_CASE("Nankai E2E: Page missing prevents aggregation") {
         const azaraC::NankaiData* nankai = mt43->getNankai();
         REQUIRE(nankai != nullptr);
         CHECK(nankai->is_aggregated == true);
+        CHECK(nankai->page == 1);
         CHECK(nankai->aggregated_len > 0);
 
         uint8_t expected_body[27 * azaraC::internal::NankaiPageBuffer::TEXT_PER_PAGE] = {};
@@ -704,6 +1112,13 @@ TEST_CASE("Nankai E2E: pages beyond MAX_PAGES are dropped and flagged truncated"
                   static_cast<uint16_t>(MP) * NankaiPageBuffer::TEXT_PER_PAGE);
             // 打ち切り時も total_page は電文の総ページ数（仕様値）を報告する
             CHECK(nankai->total_page == TOTAL);
+            NankaiProgress progress;
+            REQUIRE(parser.getNankaiProgress(NankaiEventKey{5, 0, 0, 0, 0, 0, 2}, progress));
+            CHECK(progress.isComplete());
+            CHECK(progress.truncated);
+            CHECK(progress.received_count == MP);
+            CHECK(progress.total_pages == MP);
+            CHECK(progress.original_total_pages == TOTAL);
         }
     }
 
@@ -776,6 +1191,7 @@ TEST_CASE("Nankai E2E: 63-page maximum aggregation (protocol limit)") {
             const azaraC::NankaiData* nankai = mt43->getNankai();
             REQUIRE(nankai != nullptr);
             CHECK(nankai->is_aggregated == true);
+            CHECK(nankai->page == 1);
             CHECK(nankai->aggregated_len == EXPECTED_AGG_LEN_63);
             CHECK(memcmp(nankai->aggregated_text_ptr, expected_body_63, EXPECTED_AGG_LEN_63) == 0);
         }
@@ -801,5 +1217,60 @@ TEST_CASE("Nankai E2E: 63-page maximum aggregation (protocol limit)") {
     CHECK(s.find("\"text_utf8\":") != std::string::npos);
     CHECK(s.find("\"text_hex\"") == std::string::npos);
 }
+
 #endif // AZARAC_NANKAI_MAX_PAGES >= 63
+
+// 逆順（27→1）で完成しても代表ページは page=1。
+// 27〜62 ページ構成でもコンパイルされるよう、>=63 のブロックの外に置く。
+#if AZARAC_NANKAI_MAX_PAGES >= 27
+TEST_CASE("Nankai E2E: reversed completion still reports page 1") {
+    azaraC::Parser parser;
+    azaraC::Message msg;
+    uint8_t bits[32];
+
+    bool completed = false;
+    for (uint8_t i = 0; i < 27; ++i) {
+        const uint8_t page = static_cast<uint8_t>(27 - i);
+        buildNankaiPage(page, 27, /*info_code=*/5,
+                        nankai_page_data[page - 1], NankaiPageBuffer::TEXT_PER_PAGE, bits,
+                        /*rt_month=*/6, /*rt_day=*/15, /*rt_hour=*/12, /*rt_minute=*/30);
+        std::string nmea = makeNmeaQzqsm(58, bits);
+        for (size_t k = 0; k < nmea.length(); ++k) {
+            if (parser.feed(nmea[k], msg, 0)) {
+                completed = true;
+                const azaraC::NankaiData* nankai = msg.getMt43()->getNankai();
+                REQUIRE(nankai != nullptr);
+                CHECK(nankai->is_aggregated == true);
+                CHECK(nankai->page == 1);
+            }
+        }
+    }
+    CHECK(completed);
+}
+#endif // AZARAC_NANKAI_MAX_PAGES >= 27
+
+// ゼロ長集約（全ページ本文が 0）は is_aggregated=false のまま、完成ページ番号を provenance として保つ。
+TEST_CASE("Nankai E2E: zero-length aggregation keeps completing page number") {
+    azaraC::Parser parser;
+    azaraC::Message msg;
+    uint8_t bits[32];
+    const uint8_t zeros[18] = {};
+
+    buildNankaiPage(1, 2, 5, zeros, 18, bits);
+    CHECK_FALSE(feedAll(parser, msg, makeNmeaQzqsm(58, bits)));
+    buildNankaiPage(2, 2, 5, zeros, 18, bits);
+    CHECK(feedAll(parser, msg, makeNmeaQzqsm(58, bits)));
+
+    const azaraC::NankaiData* nankai = msg.getMt43()->getNankai();
+    REQUIRE(nankai != nullptr);
+    CHECK(nankai->is_aggregated == false);
+    CHECK(nankai->page == 2);
+    CHECK(nankai->total_page == 2);
+
+    StringPrint sp;
+    internal::JsonSerializer::serialize(msg, sp);
+    const auto& s = sp.str();
+    CHECK(s.find("\"page\":2") != std::string::npos);
+    CHECK(s.find("\"text_hex\"") != std::string::npos);
+}
 #endif // AZARAC_ENABLE_NANKAI

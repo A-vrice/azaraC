@@ -22,6 +22,7 @@ if ! mkdir "$lock_dir" 2>/dev/null; then
         "    rm -rf test/$lock_dir" >&2
     exit 2
 fi
+printf '%s\n' "$$" >"$lock_dir/pid"
 
 cleanup() { rm -rf "$lock_dir"; }
 trap cleanup EXIT

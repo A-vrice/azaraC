@@ -79,16 +79,16 @@ int32_t decodeRadiusCode(uint8_t code) {
 // 方位角の復号
 
 int32_t decodeAzimuth6(uint8_t code) {
-    // -9,000,000 + 18,000,000 * code / 64（×100,000 単位）
+    // microdegrees（×1,000,000）。-90,000,000 + 180,000,000 * code / 64
     return static_cast<int32_t>(
-        -9000000LL + (18000000LL * code + 32) / 64
+        -90000000LL + (180000000LL * code + 32) / 64
     );
 }
 
 int32_t decodeAzimuth7(uint8_t code) {
-    // -9,000,000 + 18,000,000 * code / 128（×100,000 単位）
+    // microdegrees（×1,000,000）。-90,000,000 + 180,000,000 * code / 128
     return static_cast<int32_t>(
-        -9000000LL + (18000000LL * code + 64) / 128
+        -90000000LL + (180000000LL * code + 64) / 128
     );
 }
 

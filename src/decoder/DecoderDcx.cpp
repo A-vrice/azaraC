@@ -100,7 +100,8 @@ bool Decoder::decodeDcx(const uint8_t* bits, Message& out, uint32_t report_unix)
         d->onset_time.unix_time = ts64 > 0xFFFFFFFFull ? 0u : (uint32_t)ts64;
 
         uint32_t y, m, day_val;
-        Decoder::civil_from_days((uint32_t)(ts64 / 86400u), y, m, day_val);
+        const uint32_t onset_days = monday_days + static_cast<uint32_t>((d->camf.a7 - 1u) / 1440u);
+        Decoder::civil_from_days(onset_days, y, m, day_val);
         d->onset_time.month  = m;
         d->onset_time.day    = day_val;
         d->onset_time.hour   = ((d->camf.a7 - 1u) % 1440u) / 60u;
@@ -172,7 +173,7 @@ bool Decoder::decodeDcx(const uint8_t* bits, Message& out, uint32_t report_unix)
         dec.main_ellipse.lon_microdeg = decodeLongitude17(d->camf.a13);
         dec.main_ellipse.semi_major_m = decodeRadiusCode(d->camf.a14);
         dec.main_ellipse.semi_minor_m = decodeRadiusCode(d->camf.a15);
-        dec.main_ellipse.azimuth_decideg = decodeAzimuth6(d->camf.a16);
+        dec.main_ellipse.azimuth_microdeg = decodeAzimuth6(d->camf.a16);
 
         // B1 (A17=00) - Improved Resolution of Main Ellipse (EWSS CAMF v1.2 §3.7.1) A18 (15bit) = C1(3bit)[12:14] + C2(3bit)[9:11] + C3(3bit)[6:8] + C4(3bit)[3:5] + Reserved(3bit)[0:2]
         if (d->camf.a17 == 0) {
@@ -235,7 +236,7 @@ bool Decoder::decodeDcx(const uint8_t* bits, Message& out, uint32_t report_unix)
                 dec.additional_area.ellipse.lon_microdeg = decodeLongitude17_45_225(d->ex.ex_lalert_local.ex4);
                 dec.additional_area.ellipse.semi_major_m = decodeRadiusCode(d->ex.ex_lalert_local.ex5);
                 dec.additional_area.ellipse.semi_minor_m = decodeRadiusCode(d->ex.ex_lalert_local.ex6);
-                dec.additional_area.ellipse.azimuth_decideg = decodeAzimuth7(d->ex.ex_lalert_local.ex7);
+                dec.additional_area.ellipse.azimuth_microdeg = decodeAzimuth7(d->ex.ex_lalert_local.ex7);
             }
         }
     } else if (d->ex_kind == ExtendedKind::JAlert) {

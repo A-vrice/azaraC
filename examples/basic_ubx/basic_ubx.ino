@@ -34,8 +34,10 @@ void setup() {
 #if defined(ARDUINO_ESP32C3_DEV) || defined(CONFIG_IDF_TARGET_ESP32C3)
     Serial1.begin(9600, SERIAL_8N1, /*rx=*/4, /*tx=*/5);
 #elif defined(CONFIG_IDF_TARGET_ESP32C6) || defined(ARDUINO_ESP32C6_DEV)
+    // ESP32-C6 は GPIO16/17 が UART0（Serial 出力）なので別ピンを使う
     Serial1.begin(9600, SERIAL_8N1, /*rx=*/4, /*tx=*/5);
 #elif defined(ESP32)
+    // classic ESP32 は GPIO16/17 が UART2 の既定（RX=16 / TX=17）。S3 などは既定が違うので配線に合わせて変更する。WROVER は 16/17 が PSRAM
     Serial1.begin(9600, SERIAL_8N1, /*rx=*/16, /*tx=*/17);
 #elif !defined(ARDUINO_ARCH_AVR)
     Serial1.begin(9600, SERIAL_8N1);
@@ -44,7 +46,7 @@ void setup() {
 }
 
 void loop() {
-    parser.updateClock();  // 無受信期間も時計を観測する
+    parser.updateClock();  // 無受信期間でも 32 bit 時刻の折り返しを観測する
     // AVR: GNSSはUARTの Serial、それ以外は Serial1
 #if defined(ARDUINO_ARCH_AVR)
     Stream& gnss = Serial;
