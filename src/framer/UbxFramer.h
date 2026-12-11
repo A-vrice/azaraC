@@ -25,6 +25,8 @@ private:
     uint16_t _len  = 0;
     uint16_t _pos  = 0;
     uint8_t  _ck_a = 0, _ck_b = 0;
+    uint8_t  _limit = 0;  // PAYLOAD/SKIP_PAYLOAD の読み捨て上限 (min(_len, 8+numWords*4))
+    bool     _suspect = false;  // numWords と LEN の不一致を検出済み (ヘッダが信用できない)
     uint8_t  _buf[44] = {};   // SFRBX payload = ヘッダ 8 B + 4 B × 8/9 word（最大 44 B）
 
     bool parse(Frame& out);
