@@ -801,3 +801,39 @@ TEST_CASE("UBX: 48-byte non-L1S packet containing 0xB5 0x62 does not break follo
     CHECK(out.bits[0] == 0x53);
     CHECK(out.bits[1] == 0xAC);
 }
+
+TEST_CASE("UBX: corrupted LEN_L on 40-byte RXM-SFRBX does not swallow following QZSS L1S frame") {
+    uint8_t bad_bits[32] = {};
+    bad_bits[0] = 0x53;
+    bad_bits[1] = 0x11;
+
+    uint8_t good_bits[32] = {};
+    good_bits[0] = 0x9A;
+    good_bits[1] = 0x22;
+    auto good_pkt = makeUbxSfrbx(2, good_bits); // svId=2 -> PRN 184
+
+    // 0x28 (40 B) -> 0x68 (104 B > kMaxSkipPayloadLen=64), 0x28 -> 0x38 (56 B, SKIP_PAYLOAD で numWords 不一致検出),
+    // 0x28 -> 0x2C (44 B, PAYLOAD で numWords 不一致検出) の各 1-bit 反転ケースを検証する。
+    const uint8_t corrupted_lens[] = {0x68, 0x38, 0x2C};
+    for (uint8_t bad_len : corrupted_lens) {
+        auto bad_pkt = makeUbxSfrbx(3, bad_bits);
+        REQUIRE(bad_pkt[4] == 0x28);
+        bad_pkt[4] = bad_len; // LEN_L の 1-bit 反転（ペイロード実長は 40 B のまま）
+
+        std::vector<uint8_t> stream = bad_pkt;
+        stream.insert(stream.end(), good_pkt.begin(), good_pkt.end());
+
+        UbxFramer framer;
+        Frame out{};
+        int found = 0;
+        for (auto b : stream) {
+            if (framer.feed(b, out)) {
+                ++found;
+            }
+        }
+        REQUIRE(found == 1);
+        CHECK(out.svid == 184);
+        CHECK(out.bits[0] == 0x9A);
+        CHECK(out.bits[1] == 0x22);
+    }
+}
