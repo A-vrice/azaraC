@@ -1461,7 +1461,7 @@ int main(int argc, char* argv[]) {
     mem_tracker.checkpoint();
     test_json_utf8_wellformed(stats, rng, iterations / 2);
     mem_tracker.checkpoint();
-    test_bulk_feed_and_buffer_json(stats, rng, iterations / 2);
+    test_bulk_feed_and_buffer_json(stats, rng, iterations < 2 ? 1 : iterations / 2);
     mem_tracker.checkpoint();
 
     // メモリレポートは mem_tracker のデストラクタで自動出力
