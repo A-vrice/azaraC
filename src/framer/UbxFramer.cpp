@@ -49,7 +49,7 @@ bool UbxFramer::feed(uint8_t b, Frame& out) {
         if (_len > 0 && _len <= sizeof(_buf)) {
             _st = St::PAYLOAD;
         } else if (_len > sizeof(_buf) && _len <= kMaxSkipPayloadLen) {
-            // 45..128 B の対象外 UBX（GPS 10-word SFRBX = 48 B 等）は _buf に書かずに読み捨て、
+            // 45..64 B の対象外 UBX（GPS 10-word SFRBX = 48 B 等）は _buf に書かずに読み捨て、
             // ペイロード内の 0xB5 0x62 で誤同期して直後の L1S フレームを壊さないようにする。
             _st = St::SKIP_PAYLOAD;
         } else {
@@ -57,11 +57,21 @@ bool UbxFramer::feed(uint8_t b, Frame& out) {
         }
         break;
     case St::PAYLOAD:
+        if (_class == 0x02 && _id == 0x13 && _pos == 4 &&
+            _len != 8u + static_cast<uint16_t>(b) * 4u) {
+            _st = (b == 0xB5) ? St::SYNC2 : St::SYNC1;
+            break;
+        }
         _buf[_pos++] = b;
         _ck_a += b; _ck_b += _ck_a;
         if (_pos >= _len) _st = St::CK_A;
         break;
     case St::SKIP_PAYLOAD:
+        if (_class == 0x02 && _id == 0x13 && _pos == 4 &&
+            _len != 8u + static_cast<uint16_t>(b) * 4u) {
+            _st = (b == 0xB5) ? St::SYNC2 : St::SYNC1;
+            break;
+        }
         ++_pos;
         _ck_a += b; _ck_b += _ck_a;
         if (_pos >= _len) _st = St::CK_A;
