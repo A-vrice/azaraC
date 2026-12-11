@@ -47,8 +47,12 @@ bool UbxFramer::feed(uint8_t b, Frame& out) {
         _ck_a += b; _ck_b += _ck_a;
         _pos = 0;
         if (_len > 0 && _len <= sizeof(_buf)) {
+            _limit = (uint8_t)_len;
+            _suspect = false;
             _st = St::PAYLOAD;
         } else if (_len > sizeof(_buf) && _len <= kMaxSkipPayloadLen) {
+            _limit = (uint8_t)_len;
+            _suspect = false;
             // 45..64 B の対象外 UBX（GPS 10-word SFRBX = 48 B 等）は _buf に書かずに読み捨て、
             // ペイロード内の 0xB5 0x62 で誤同期して直後の L1S フレームを壊さないようにする。
             _st = St::SKIP_PAYLOAD;
@@ -59,31 +63,36 @@ bool UbxFramer::feed(uint8_t b, Frame& out) {
     case St::PAYLOAD:
         if (_class == 0x02 && _id == 0x13 && _pos == 4 &&
             _len != 8u + static_cast<uint16_t>(b) * 4u) {
-            _st = (b == 0xB5) ? St::SYNC2 : St::SYNC1;
-            break;
+            // どちらが嘘か決め打ちしない: 短い方の示す長さまで読み捨て、
+            // チェックサムで落とす。読み捨て中は同期走査しないので
+            // ペイロード内の偽同期に引っかからない。
+            uint16_t implied = 8u + static_cast<uint16_t>(b) * 4u;
+            _limit = (uint8_t)(_len < implied ? _len : implied);
+            _suspect = true;
         }
         _buf[_pos++] = b;
         _ck_a += b; _ck_b += _ck_a;
-        if (_pos >= _len) _st = St::CK_A;
+        if (_pos >= _limit) _st = St::CK_A;
         break;
     case St::SKIP_PAYLOAD:
         if (_class == 0x02 && _id == 0x13 && _pos == 4 &&
             _len != 8u + static_cast<uint16_t>(b) * 4u) {
-            _st = (b == 0xB5) ? St::SYNC2 : St::SYNC1;
-            break;
+            uint16_t implied = 8u + static_cast<uint16_t>(b) * 4u;
+            _limit = (uint8_t)(_len < implied ? _len : implied);
+            _suspect = true;
         }
         ++_pos;
         _ck_a += b; _ck_b += _ck_a;
-        if (_pos >= _len) _st = St::CK_A;
+        if (_pos >= _limit) _st = St::CK_A;
         break;
     case St::CK_A:
-        if (b != _ck_a) { bool sync = (b == 0xB5); reset(); if (sync) _st = St::SYNC2; return false; }
+        if (b != _ck_a) { bool sync = (b == 0xB5) && !_suspect; reset(); if (sync) _st = St::SYNC2; return false; }
         _st = St::CK_B;
         break;
     case St::CK_B:
         _st = St::SYNC1;
         // b は次フレームの同期候補にもなる: どの拒否でも 0xB5 の候補を残す
-        if (b != _ck_b) { if (b == 0xB5) _st = St::SYNC2; return false; }
+        if (b != _ck_b) { if (b == 0xB5 && !_suspect) _st = St::SYNC2; return false; }
         if (_len > sizeof(_buf)) { if (b == 0xB5) _st = St::SYNC2; return false; }
         // class=0x02 id=0x13 = RXM-SFRBX
         if (_class != 0x02 || _id != 0x13) { if (b == 0xB5) _st = St::SYNC2; return false; }

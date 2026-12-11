@@ -837,3 +837,209 @@ TEST_CASE("UBX: corrupted LEN_L on 40-byte RXM-SFRBX does not swallow following 
         CHECK(out.bits[1] == 0x22);
     }
 }
+
+TEST_CASE("UBX: corrupted numWords on 48-byte GPS SFRBX does not swallow following QZSS L1S frame") {
+    // Devin Review 2026-12-11 の指摘: LEN は正しいまま numWords だけ 10 -> 11 に化け、
+    // ペイロード内の偽同期ヘッダに引っかかると、直後の正常な L1S が呑まれる。
+    // 92eb694 の早期中断はこの経路を開ける。短い方の示す長さまで読み捨てて
+    // チェックサムで落とす設計なら、L1S は届く。
+    std::vector<uint8_t> stream;
+    stream.push_back(0xB5);
+    stream.push_back(0x62);
+    stream.push_back(0x02); // class: RXM
+    stream.push_back(0x13); // id: SFRBX
+    stream.push_back(48);   // LEN_L = 48 (> 44 B)
+    stream.push_back(0x00); // LEN_H
+
+    std::vector<uint8_t> skip_payload(48, 0x00);
+    skip_payload[0] = 0x00;  // gnssId = GPS
+    skip_payload[4] = 10;    // numWords = 10 (送信時の正値)
+    skip_payload[12] = 0xB5;
+    skip_payload[13] = 0x62;
+    skip_payload[14] = 0x02;
+    skip_payload[15] = 0x13;
+    skip_payload[16] = 0x28;
+    skip_payload[17] = 0x00;
+    skip_payload[22] = 8;    // 見かけの numWords = 8
+    stream.insert(stream.end(), skip_payload.begin(), skip_payload.end());
+
+    uint8_t cka = 0, ckb = 0;
+    for (size_t i = 2; i < stream.size(); ++i) {
+        cka += stream[i];
+        ckb += cka;
+    }
+    stream.push_back(cka);
+    stream.push_back(ckb);
+
+    // 線上で numWords だけ 10 -> 11 に化ける (チェックサムは元の 10 で付けたまま)
+    stream[6 + 4] = 11;
+
+    uint8_t nav_bits[32] = {};
+    nav_bits[0] = 0x53;
+    nav_bits[1] = 0xAC;
+    auto l1s_pkt = makeUbxSfrbx(2, nav_bits); // svId=2 -> PRN 184
+    stream.insert(stream.end(), l1s_pkt.begin(), l1s_pkt.end());
+
+    UbxFramer framer;
+    Frame out{};
+    int found = 0;
+    for (auto b : stream) {
+        if (framer.feed(b, out)) ++found;
+    }
+    REQUIRE(found == 1);
+    CHECK(out.svid == 184);
+    CHECK(out.bits[0] == 0x53);
+    CHECK(out.bits[1] == 0xAC);
+}
+
+TEST_CASE("UBX: corrupted numWords (down) with fake sync at payload tail does not swallow following QZSS L1S frame") {
+    // S7: numWords 10 -> 8 (下方化け) で短縮ドレインの終端に偽同期があるケース。
+    // 終端バイトは化けたヘッダが指す位置なので、チェックサム不一致時に
+    // 同期候補として SYNC2 へ渡さないこと。
+    std::vector<uint8_t> stream;
+    stream.push_back(0xB5);
+    stream.push_back(0x62);
+    stream.push_back(0x02);
+    stream.push_back(0x13);
+    stream.push_back(48);
+    stream.push_back(0x00);
+
+    std::vector<uint8_t> skip_payload(48, 0x00);
+    skip_payload[0] = 0x00;  // gnssId = GPS
+    skip_payload[4] = 10;    // numWords = 10 (送信時の正値)
+    skip_payload[40] = 0xB5; // 末尾の偽同期 (offset 40)
+    skip_payload[41] = 0x62;
+    skip_payload[42] = 0x02;
+    skip_payload[43] = 0x13;
+    skip_payload[44] = 0x28;
+    skip_payload[45] = 0x00;
+    stream.insert(stream.end(), skip_payload.begin(), skip_payload.end());
+
+    uint8_t cka = 0, ckb = 0;
+    for (size_t i = 2; i < stream.size(); ++i) {
+        cka += stream[i];
+        ckb += cka;
+    }
+    stream.push_back(cka);
+    stream.push_back(ckb);
+
+    stream[6 + 4] = 8;  // 線上で numWords だけ 10 -> 8 に化ける
+
+    uint8_t nav_bits[32] = {};
+    nav_bits[0] = 0x53;
+    nav_bits[1] = 0xAC;
+    auto l1s_pkt = makeUbxSfrbx(2, nav_bits);
+    stream.insert(stream.end(), l1s_pkt.begin(), l1s_pkt.end());
+
+    UbxFramer framer;
+    Frame out{};
+    int found = 0;
+    for (auto b : stream) {
+        if (framer.feed(b, out)) ++found;
+    }
+    REQUIRE(found == 1);
+    CHECK(out.svid == 184);
+    CHECK(out.bits[0] == 0x53);
+    CHECK(out.bits[1] == 0xAC);
+}
+
+TEST_CASE("UBX: corrupted LEN (48 -> 40) with fake sync at payload tail does not swallow following QZSS L1S frame") {
+    // S9: LEN だけ 48 -> 40 に化けたケース。implied (48) と LEN (40) の
+    // 不一致を検出済みのフレームでは、終端の偽同期を同期候補にしないこと。
+    std::vector<uint8_t> stream;
+    stream.push_back(0xB5);
+    stream.push_back(0x62);
+    stream.push_back(0x02);
+    stream.push_back(0x13);
+    stream.push_back(48);
+    stream.push_back(0x00);
+
+    std::vector<uint8_t> skip_payload(48, 0x00);
+    skip_payload[0] = 0x00;
+    skip_payload[4] = 10;
+    skip_payload[40] = 0xB5;
+    skip_payload[41] = 0x62;
+    skip_payload[42] = 0x02;
+    skip_payload[43] = 0x13;
+    skip_payload[44] = 0x28;
+    skip_payload[45] = 0x00;
+    stream.insert(stream.end(), skip_payload.begin(), skip_payload.end());
+
+    uint8_t cka = 0, ckb = 0;
+    for (size_t i = 2; i < stream.size(); ++i) {
+        cka += stream[i];
+        ckb += cka;
+    }
+    stream.push_back(cka);
+    stream.push_back(ckb);
+
+    stream[4] = 40;  // 線上で LEN_L だけ 48 -> 40 に化ける
+
+    uint8_t nav_bits[32] = {};
+    nav_bits[0] = 0x53;
+    nav_bits[1] = 0xAC;
+    auto l1s_pkt = makeUbxSfrbx(2, nav_bits);
+    stream.insert(stream.end(), l1s_pkt.begin(), l1s_pkt.end());
+
+    UbxFramer framer;
+    Frame out{};
+    int found = 0;
+    for (auto b : stream) {
+        if (framer.feed(b, out)) ++found;
+    }
+    REQUIRE(found == 1);
+    CHECK(out.svid == 184);
+    CHECK(out.bits[0] == 0x53);
+    CHECK(out.bits[1] == 0xAC);
+}
+
+TEST_CASE("UBX: corrupted numWords (down) with fake sync in payload body does not swallow following QZSS L1S frame") {
+    // S8: numWords 10 -> 8 + 偽同期がペイロード前方。早期中断して走査に戻ると
+    // 偽同期に乗る。短い方まで読み捨てる設計なら届く。
+    std::vector<uint8_t> stream;
+    stream.push_back(0xB5);
+    stream.push_back(0x62);
+    stream.push_back(0x02);
+    stream.push_back(0x13);
+    stream.push_back(48);
+    stream.push_back(0x00);
+
+    std::vector<uint8_t> skip_payload(48, 0x00);
+    skip_payload[0] = 0x00;
+    skip_payload[4] = 10;
+    skip_payload[12] = 0xB5;
+    skip_payload[13] = 0x62;
+    skip_payload[14] = 0x02;
+    skip_payload[15] = 0x13;
+    skip_payload[16] = 0x28;
+    skip_payload[17] = 0x00;
+    skip_payload[22] = 8;
+    stream.insert(stream.end(), skip_payload.begin(), skip_payload.end());
+
+    uint8_t cka = 0, ckb = 0;
+    for (size_t i = 2; i < stream.size(); ++i) {
+        cka += stream[i];
+        ckb += cka;
+    }
+    stream.push_back(cka);
+    stream.push_back(ckb);
+
+    stream[6 + 4] = 8;  // 線上で numWords だけ 10 -> 8 に化ける
+
+    uint8_t nav_bits[32] = {};
+    nav_bits[0] = 0x53;
+    nav_bits[1] = 0xAC;
+    auto l1s_pkt = makeUbxSfrbx(2, nav_bits);
+    stream.insert(stream.end(), l1s_pkt.begin(), l1s_pkt.end());
+
+    UbxFramer framer;
+    Frame out{};
+    int found = 0;
+    for (auto b : stream) {
+        if (framer.feed(b, out)) ++found;
+    }
+    REQUIRE(found == 1);
+    CHECK(out.svid == 184);
+    CHECK(out.bits[0] == 0x53);
+    CHECK(out.bits[1] == 0xAC);
+}
