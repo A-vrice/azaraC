@@ -118,6 +118,9 @@ private:
 // AZARAC_ENABLE_DEDUP=0: 状態を持たない。Parser の RAM から AZARAC_DEDUP_SLOTS x 8 B が消える。
 // 呼び出し側（Parser）を #if で汚さないよう、同じインタフェースだけを残す。
 // 重複排除が無いので、同一情報の再放送はそのまま feed() == true として出る。
+// 例外は南海トラフで、完成済みページ集合は集約バッファを保持している間は再出力されない。
+// ただし完成済みバッファの寿命は重複ページで延びない（NankaiPageBuffer 参照）ため、
+// 完成から60秒超で失効し、全ページを再受信すれば改めて通知される。
 class DedupFilter {
 public:
     DedupFilter() = default;

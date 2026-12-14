@@ -125,6 +125,29 @@ TEST_CASE("Parser clock: dedup off still suppresses completed Nankai pages") {
 }
 #endif
 
+// 30秒間隔の再放送が続く間、dedup 有効時は完成通知は初回の1回だけ。
+// dedup 無効時は完成済みバッファの寿命を重複ページで延ばさないため、完成から60秒超で
+// 失効し、全ページの再収集で再通知される（この間隔では約90秒周期）。
+TEST_CASE("Parser clock: Nankai rebroadcast re-notifies only with dedup off") {
+    azaraC::Parser parser;
+    Message out;
+    const Message p1 = makeNankai(1, 1, 2, 2, "P1", 2);
+    const Message p2 = makeNankai(1, 2, 2, 2, "P2", 2);
+    const uint64_t t0 = 1000;
+
+    int notifications = 0;
+    for (uint64_t t = t0; t <= t0 + 600000; t += 30000) {
+        if (feedAt(parser, p1, out, 0, t)) ++notifications;
+        if (feedAt(parser, p2, out, 0, t)) ++notifications;
+    }
+#if AZARAC_ENABLE_DEDUP
+    CHECK(notifications == 1);
+#else
+    // 完成は t0、t0+90秒、+180秒、…、+540秒の7回。
+    CHECK(notifications == 7);
+#endif
+}
+
 #if AZARAC_ENABLE_DEDUP
 TEST_CASE("Parser clock: 2^32 gap resets stale dedup and Nankai state") {
     azaraC::Parser parser;

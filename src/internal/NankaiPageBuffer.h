@@ -67,7 +67,8 @@ struct NankaiPageKey {
 // 7 バイト（パディングなし）を固定する: 鍵はページ受信のたびにコピーされ、バッファごとに 1 個常駐する。
 static_assert(sizeof(NankaiPageKey) == 7, "NankaiPageKey must stay 7 bytes");
 
-// addPageEx の結果。Duplicate は受信済みページで、本文・受信数は変えないが last_update_ms は更新する。
+// addPageEx の結果。Duplicate は受信済みページで、本文・受信数は変えない。
+// last_update_ms の更新は addPageEx 内の F-2 の注記参照（dedup 無効時は完成済みバッファでは更新しない）。
 enum class NankaiPageAddResult : uint8_t {
     Rejected,
     Added,
@@ -150,7 +151,16 @@ struct NankaiPageBuffer {
         uint64_t mask = 1ULL << (page_num - 1);
         if (received_bitmap & mask) {
             // F-2: 重複ページの再送でも集約の寿命を延ばす。再出力の抑止は dedup 側で別に扱う。
+            // ただし dedup 無効時は完成済みバッファの寿命を延ばさない。延ばすと再放送が続く限り
+            // 失効せず、ロガー・冗長系向けに dedup を切っても南海トラフだけ再通知されないため。
+            // 未完成集約の保護（F-2 の本来の目的）は全構成で維持する。
+#if AZARAC_ENABLE_DEDUP
             last_update_ms = (uint32_t)current_ms;
+#else
+            if (!isComplete()) {
+                last_update_ms = (uint32_t)current_ms;
+            }
+#endif
             return NankaiPageAddResult::Duplicate;
         }
 

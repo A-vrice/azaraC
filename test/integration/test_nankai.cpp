@@ -305,8 +305,9 @@ TEST_CASE("NankaiPageBuffer text aggregation") {
     }
 
     // 完成後の compactText() が正規経路。再送された受信済みページは書き込みを伴わないので
-    // Duplicate として通し、集約の寿命だけ延ばす（dedup の再出力抑止に必要）。
-    SUBCASE("duplicate page after compaction still refreshes the lifetime") {
+    // Duplicate として通す。集約の寿命は dedup 有効時のみ延ばす（再出力抑止に必要）。
+    // dedup 無効時は完成時刻から60秒超で失効し、再放送の再集約で再通知できるようにする。
+    SUBCASE("duplicate page after compaction refreshes the lifetime only with dedup") {
         fillTwoPages();
         REQUIRE(buffer.isComplete());
         REQUIRE(buffer.compactText() == 8);
@@ -314,7 +315,11 @@ TEST_CASE("NankaiPageBuffer text aggregation") {
         uint8_t text1[18] = {'A', 'B', 'C', 'D', 'E', 0};
         const uint32_t later = now + 5000;
         CHECK(buffer.addPageEx(1, 2, text1, later) == NankaiPageAddResult::Duplicate);
+#if AZARAC_ENABLE_DEDUP
         CHECK(buffer.last_update_ms == later);
+#else
+        CHECK(buffer.last_update_ms == now);
+#endif
         CHECK(buffer.getTextLength() == 8);
         CHECK(memcmp(buffer.aggregated_text, "ABCDEFGH", 8) == 0);
     }
@@ -609,7 +614,7 @@ TEST_CASE("NankaiPageBuffer expiry") {
         CHECK(buffer.isExpired(resend + NankaiPageBuffer::TIMEOUT_MS + 1));
     }
 
-    SUBCASE("duplicate page extends a completed buffer without adding text") {
+    SUBCASE("duplicate page extends a completed buffer only with dedup") {
         NankaiPageBuffer buffer;
         uint8_t text[18] = {'P', 0};
         buffer.addPage(1, 1, text, 1000);
@@ -617,8 +622,14 @@ TEST_CASE("NankaiPageBuffer expiry") {
         const uint64_t resend = 1000 + NankaiPageBuffer::TIMEOUT_MS - 1;
         CHECK_FALSE(buffer.addPage(1, 1, text, resend));
         CHECK(buffer.received_count == 1);
+#if AZARAC_ENABLE_DEDUP
+        // 再送で寿命が延び、失効は最終受信から60秒超になる。
         CHECK_FALSE(buffer.isExpired(1000 + NankaiPageBuffer::TIMEOUT_MS + 1));
         CHECK(buffer.isExpired(resend + NankaiPageBuffer::TIMEOUT_MS + 1));
+#else
+        // dedup 無効時は完成済みバッファの寿命を延ばさず、完成から60秒超で失効する。
+        CHECK(buffer.isExpired(1000 + NankaiPageBuffer::TIMEOUT_MS + 1));
+#endif
     }
 
     SUBCASE("expireBuffers drops a stale buffer") {
