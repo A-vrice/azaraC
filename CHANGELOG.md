@@ -13,6 +13,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - 南海トラフの集約進捗は `getNankaiBuffer()` ではなく `getNankaiProgress()` で取得する。
 - `AZARAC_ENABLE_*` で無効化した MT=43 カテゴリの型とアクセサはコンパイルから除外される。
 - JSON の `schema_version` は 2 → 3。津波の `data.notifications` が追加され、通知がない場合も空配列を出力する。
+- `DecodedEllipseCore::azimuth_decideg` は `azimuth_microdeg` に改名され、格納値も10倍のmicrodegreesになる。JSONの `azimuth_deg` 出力は変わらない。
 - 非 AVR の `AZARAC_NANKAI_BUFFERS` の既定値は 1 → 2。既定構成の `Parser` は約 5.4 KB → ホスト実測 6,640 B となるため、対象ボードとビルド設定で RAM を再計測する。
 
 詳しくは [v3 移行ガイド](docs/migration-v3.md) を参照。
@@ -40,7 +41,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ### Added
 
 - **公開APIの追加（未テスト経路の回帰と組み込み向けの小口API）**:
-  - `Parser::feed(const uint8_t* data, size_t len, Message& out, uint32_t report_unix = 0)` を追加した。受信バッファをそのまま流せる。内部は1バイト版のループで、挙動（Nankai集約・dedupを含む）は逐次呼び出しと同一であることを等価性テストで固定した。メンバは増やしていない。
+  - `Parser::feed(const uint8_t* data, size_t len, Message& out, uint32_t report_unix = 0)` を追加した。受信バッファをそのまま流せる。内部は1バイト版のループで、挙動（Nankai集約・dedupを含む）は逐次呼び出しと同一であることを等価性テストで固定した。例外は、完成して返却候補になった集約バッファが同じ一括入力の後続ページで再利用された場合で、この完成通知は誤った本文を返さないために落とし、集約とdedup履歴を巻き戻して再送で通知できるようにする。dedup無効時は、後から完成した本文が最新の返却候補として返る。メンバは増やしていない。
   - 未到達だったエラー経路のテストを追加した: NMEAのSVID非数字／255超の拒否、`invalid_mt44` のnote（MT=44でpayload無し）、NW-PACの表に無い高さコードと未解決到着時刻（`arrival_time:null` + `arrival_status`）、Nankai manager経由の `Rejected`（総ページ数不一致で進行中の集約を壊さない）。
   - `keywords.txt` を公開API全体（型・アクセサ・列挙値）へ拡張し、`examples/custom_framer`（`IFramer` 差し込み）と `examples/basic_dcx`（MT=44の表示）を追加した。
   - `test/Makefile` に `STATIC=1` を追加（MinGWでlibstdc++/libgccを静的リンクする。動的リンクしたテストバイナリが起動時に0xC0000139で落ちる環境向け）。
