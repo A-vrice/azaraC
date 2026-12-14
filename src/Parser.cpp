@@ -197,7 +197,8 @@ bool Parser::postDecodeAt(const Message& decoded, Message& out, uint32_t identit
                 // 完成済みイベントの再送。本文は再出力せず、dedup 履歴だけ更新する。
                 // 未完成ページの重複ではここへ来ない（完成通知を抑止しないため）。
                 // AZARAC_ENABLE_DEDUP=1 では、履歴に無ければここで挿入するのも意図的: 完成バッファが生きている間の再送を以後も抑止するため。
-                // dedup 無効時は履歴を保持しないので、バッファ失効後に全ページを再受信すると通常経路で改めて通知される。
+                // dedup 無効時は履歴を保持せず、完成済みバッファの寿命も重複ページで延びない。
+                // 完成から60秒超で失効した後に全ページを再受信すると、通常経路で改めて通知される。
                 // 固定長表なので、この挿入で別の古い履歴が押し出されることはある（AZARAC_DEDUP_WAYS=1 ではどの新規事象でも同じ）。
                 (void)_dedup.isDuplicate(key, now_ms, window_ms);
                 out.clear();
