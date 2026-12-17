@@ -37,6 +37,13 @@ def valid_payload():
     }
 
 
+def overflowing_entries():
+    return [
+        {"key": key, "value": f"{key:04d}abcdefghijklmnopqrstuvwxyz{key:04d}"}
+        for key in range(2000)
+    ]
+
+
 def payload_bytes(payload):
     return json.dumps(payload, ensure_ascii=False, separators=(",", ":")).encode("utf-8")
 
@@ -209,10 +216,7 @@ class DefinitionJsonTest(unittest.TestCase):
 
     def test_renderer_rejects_pool_offsets_that_do_not_fit_u16(self):
         payload = valid_payload()
-        payload["tables"][0]["entries"] = [
-            {"key": key, "value": f"{key:04d}abcdefghijklmnopqrstuvwxyz{key:04d}"}
-            for key in range(2000)
-        ]
+        payload["tables"][0]["entries"] = overflowing_entries()
 
         with tempfile.TemporaryDirectory() as temporary:
             with self.assertRaises(ValueError) as raised:
@@ -220,6 +224,24 @@ class DefinitionJsonTest(unittest.TestCase):
                     payload, Path(temporary) / "definition", write_version=False
                 )
             self.assertIn("uint16_t range", str(raised.exception))
+
+    def test_renderer_failure_leaves_existing_headers_untouched(self):
+        payload = valid_payload()
+        overflowing_table = dict(payload["tables"][0])
+        overflowing_table["name"] = "qzss_dcr_jma_overflow_table"
+        overflowing_table["entries"] = overflowing_entries()
+        payload["tables"].append(overflowing_table)
+
+        with tempfile.TemporaryDirectory() as temporary:
+            out_dir = Path(temporary) / "definition"
+            out_dir.mkdir()
+            existing = out_dir / "qzss_dcr_jma_test_table.h"
+            existing.write_text("// old version\n", encoding="utf-8")
+
+            with self.assertRaises(ValueError):
+                gen_definitions.render_definitions(payload, out_dir, write_version=False)
+
+            self.assertEqual(existing.read_text(encoding="utf-8"), "// old version\n")
 
     def test_renderer_preserves_manual_headers_and_removes_stale_generated_headers(self):
         with tempfile.TemporaryDirectory() as temporary:
