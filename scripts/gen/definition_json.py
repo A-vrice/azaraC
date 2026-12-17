@@ -22,9 +22,6 @@ MAX_TOTAL_ENTRIES = 32768
 MAX_VALUE_BYTES = 2048
 MAX_UNDEFINED_BYTES = 256
 MAX_TOTAL_VALUE_BYTES = 1024 * 1024
-# 生成ヘッダのプールオフセットは uint16_t。圧縮で下がる場合もあるが、信頼境界では
-# 描画側の圧縮結果に依存せず、元ラベル総量で保守的に制限する。
-MAX_TABLE_POOL_BYTES = 0xFFFF
 MAX_MODULE_CHARS = 128
 MAX_NAME_CHARS = 96
 MAX_VERSION_CHARS = 64
@@ -196,7 +193,6 @@ def validate_definition_data(data):
             )
 
         seen_keys = set()
-        table_pool_bytes = 0
         for entry_index, entry in enumerate(entries):
             epath = f"{tpath}.entries[{entry_index}]"
             if not isinstance(entry, dict):
@@ -221,13 +217,6 @@ def validate_definition_data(data):
                     f"{epath}.value",
                     "total label size exceeds "
                     f"{MAX_TOTAL_VALUE_BYTES} bytes",
-                )
-            table_pool_bytes += value_bytes + 1
-            if table_pool_bytes > MAX_TABLE_POOL_BYTES:
-                _fail(
-                    f"{epath}.value",
-                    "table label pool exceeds "
-                    f"{MAX_TABLE_POOL_BYTES} bytes",
                 )
 
 

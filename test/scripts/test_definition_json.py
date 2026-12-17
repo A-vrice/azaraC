@@ -161,6 +161,35 @@ class DefinitionJsonTest(unittest.TestCase):
             self.assertFalse(stale.exists())
             self.assertTrue(manual_file.is_file())
 
+    def test_renderer_accepts_compressible_input_larger_than_u16_pool_range(self):
+        entries = [
+            {"key": key, "value": f"{key % 100} common shared regional suffix"}
+            for key in range(2000)
+        ]
+        payload = valid_payload()
+        payload["tables"][0]["entries"] = entries
+        raw_pool_bytes = sum(len(entry["value"].encode("utf-8")) + 1 for entry in entries)
+        self.assertGreater(raw_pool_bytes, gen_definitions.MAX_POOL_OFFSET)
+
+        with tempfile.TemporaryDirectory() as temporary:
+            gen_definitions.render_definitions(
+                payload, Path(temporary) / "definition", write_version=False
+            )
+
+    def test_renderer_rejects_pool_offsets_that_do_not_fit_u16(self):
+        payload = valid_payload()
+        payload["tables"][0]["entries"] = [
+            {"key": key, "value": f"{key:04d}abcdefghijklmnopqrstuvwxyz{key:04d}"}
+            for key in range(2000)
+        ]
+
+        with tempfile.TemporaryDirectory() as temporary:
+            with self.assertRaises(ValueError) as raised:
+                gen_definitions.render_definitions(
+                    payload, Path(temporary) / "definition", write_version=False
+                )
+            self.assertIn("uint16_t range", str(raised.exception))
+
     def test_renderer_preserves_manual_headers_and_removes_stale_generated_headers(self):
         with tempfile.TemporaryDirectory() as temporary:
             root = Path(temporary)
