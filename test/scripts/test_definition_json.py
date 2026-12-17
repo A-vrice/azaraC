@@ -89,6 +89,11 @@ class DefinitionJsonTest(unittest.TestCase):
                 )
             self.assertIn(expected_message, str(raised.exception))
 
+    def test_import_rejects_non_integer_format_version(self):
+        payload = valid_payload()
+        payload["format_version"] = 1.0
+        self.assert_import_rejected(payload, "expected integer 1")
+
     def test_import_rejects_wrong_types(self):
         payload = valid_payload()
         payload["tables"][0]["entries"][0]["key"] = "1"

@@ -135,7 +135,9 @@ def validate_definition_data(data):
     )
     if data["format"] != FORMAT:
         _fail("$.format", f"expected {FORMAT!r}")
-    if data["format_version"] != FORMAT_VERSION or isinstance(data["format_version"], bool):
+    if (not isinstance(data["format_version"], int)
+            or isinstance(data["format_version"], bool)
+            or data["format_version"] != FORMAT_VERSION):
         _fail("$.format_version", f"expected integer {FORMAT_VERSION}")
     validate_version(data["azarashi_version"], "$.azarashi_version")
 
