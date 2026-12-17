@@ -334,10 +334,16 @@ def c_str_literal(s):
 # 両半分を FlashString の共有 RAM バッファで連結するので SRAM は増えない。
 # 素のレイアウトが既定のまま: 分割が実際にバイト数を減らすときだけそちらを選ぶ。
 
-def _pool_decl(guard, name, strings):
+# テーブル行に入るプールオフセットは uint16_t。入力 JSON は圧縮前の大きさで
+# 制限せず、描画後に実際に行へ入るオフセットだけをここで止める。
+MAX_POOL_OFFSET = 0xFFFF
+
+def _pool_decl(guard, name, strings, offset_limit=None):
     """NUL 区切りのプールリテラルと、各ラベルの {offset, len}。"""
     parts, offsets, cur = [], {}, 0
     for key, s in strings:
+        if offset_limit is not None and cur > offset_limit:
+            raise ValueError(f"{guard}_{name} pool offset {cur} exceeds uint16_t range")
         b = s.encode('utf-8')
         parts.append(escape(s) + "\\000")
         offsets[key] = (cur, len(b))
@@ -367,7 +373,9 @@ def _grand_fragments(guard, parents):
              - sum(len(g.encode('utf-8')) + 1 for g in plan["parents"]))
     if saved <= len(parents) + 2 * len(plan["parents"]) + GRAND_MIN_GAIN:
         return None
-    ppool, poffs = _pool_decl(guard, "GRAND_POOL", list(enumerate(plan["parents"])))
+    ppool, poffs = _pool_decl(
+        guard, "GRAND_POOL", list(enumerate(plan["parents"])), offset_limit=MAX_POOL_OFFSET
+    )
     decls = [ppool,
              f"struct {guard}_GRAND_Entry {{ uint16_t offset; }};",
              f"static const {guard}_GRAND_Entry {guard}_GRAND_TABLE[] AZARAC_PROGMEM = {{",
@@ -398,7 +406,9 @@ def _fragment_section(guard, plan, positional, kt, ptr):
         order3 = _shift(order2, gplan["order"])
     else:
         gdecls, gpool, gsel, middle, order3 = [], None, None, plan["parents"], None
-    ppool, poffs = _pool_decl(guard, "PARENT_POOL", list(enumerate(middle)))
+    ppool, poffs = _pool_decl(
+        guard, "PARENT_POOL", list(enumerate(middle)), offset_limit=MAX_POOL_OFFSET
+    )
     if grand:
         decls = [ppool, *gdecls,
                  f"struct {parent} {{ uint16_t offset; uint8_t grand; }};",
@@ -467,7 +477,9 @@ def avr_label_storage(guard, kt, keys, entries, ptr, as_cstr=False):
     plain = (f"azarac_pgm_copy(AZARAC_PGM_PTR({guard}_POOL) + off)" if as_cstr
              else f"azarac_pgm_view_z(AZARAC_PGM_PTR({guard}_POOL) + off)")
     ret = ".data()" if as_cstr else ""
-    pool, offs = _pool_decl(guard, "POOL", [(k, children[k]) for k in keys])
+    pool, offs = _pool_decl(
+        guard, "POOL", [(k, children[k]) for k in keys], offset_limit=MAX_POOL_OFFSET
+    )
     decls = [pool]
     fetch = [f"uint16_t off = {_read(entry, 'offset', ptr, 'uint16_t')};"]
     if plan:
@@ -496,7 +508,10 @@ def avr_positional_label_storage(guard, table, ptr):
     plan = factor_parents(labels)
     children = plan["children"] if plan else labels
     entry = f"{guard}_Entry"
-    pool, offs = _pool_decl(guard, "POOL", [(i, children.get(i, "")) for i in range(len(table))])
+    pool, offs = _pool_decl(
+        guard, "POOL", [(i, children.get(i, "")) for i in range(len(table))],
+        offset_limit=MAX_POOL_OFFSET,
+    )
     decls = [pool]
     fetch = [f"uint16_t off = {_read(entry, 'offset', ptr, 'uint16_t')};"]
     if plan:
@@ -605,6 +620,8 @@ def emit_array(varname, entries, guard, kt):
     cur = 0
     for v in table:
         if v is not None:
+            if cur > MAX_POOL_OFFSET:
+                raise ValueError(f"{guard}_POOL pool offset {cur} exceeds uint16_t range")
             b = v.encode('utf-8')
             pool_parts.append(escape(v) + "\\000")
             offsets.append((cur, len(b)))
