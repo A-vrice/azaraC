@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
 """Regression tests for the definition JSON trust-boundary schema."""
 
+import gzip
 import io
 import json
 import sys
@@ -60,6 +61,19 @@ def write_json_archive(path, payload, extra_member=False):
         add_tar_bytes(archive, ".azarashi-version", b"0.17.1\n")
         if extra_member:
             add_tar_bytes(archive, "src/definition/qzss_dcr_jma_test_table.h", b"injected")
+
+
+def write_truncated_oversized_json_archive(path):
+    buffer = io.BytesIO()
+    with tarfile.open(fileobj=buffer, mode="w") as archive:
+        add_tar_bytes(archive, "definitions.json", b"")
+    header = bytearray(buffer.getvalue()[:512])
+    oversized = definition_json.MAX_JSON_BYTES + 2048
+    header[124:136] = oct(oversized)[2:].encode("ascii").rjust(11, b"0") + b"\0"
+    header[148:156] = b"        "
+    checksum = sum(header)
+    header[148:156] = oct(checksum)[2:].encode("ascii").rjust(6, b"0") + b"\0 "
+    path.write_bytes(gzip.compress(bytes(header)))
 
 
 def write_header_archive(path):
@@ -153,6 +167,17 @@ class DefinitionJsonTest(unittest.TestCase):
         payload = valid_payload()
         payload["tables"][0]["entries"].append({"key": 1, "value": "duplicate"})
         self.assert_import_rejected(payload, "duplicate entry key")
+
+    def test_import_rejects_oversized_member_before_reading_past_header(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary)
+            archive = root / "definitions.tar.gz"
+            write_truncated_oversized_json_archive(archive)
+            with self.assertRaises(ValueError) as raised:
+                import_definitions.import_definition_json(
+                    archive, root / "out.json", "0.17.1"
+                )
+            self.assertIn("uncompressed data exceeds", str(raised.exception))
 
     def test_import_rejects_unexpected_archive_member(self):
         with tempfile.TemporaryDirectory() as temporary:
