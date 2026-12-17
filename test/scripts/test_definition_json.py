@@ -1,0 +1,191 @@
+#!/usr/bin/env python3
+"""Regression tests for the definition JSON trust-boundary schema."""
+
+import io
+import json
+import sys
+import tarfile
+import tempfile
+import unittest
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parents[2]
+sys.path.insert(0, str(ROOT / "scripts" / "gen"))
+
+import definition_json
+import gen_definitions
+import import_definitions
+
+
+def valid_payload():
+    return {
+        "format": definition_json.FORMAT,
+        "format_version": definition_json.FORMAT_VERSION,
+        "azarashi_version": "0.17.1",
+        "tables": [
+            {
+                "module": "azarashi.definitions.qzss.dcr.test_table",
+                "name": "qzss_dcr_jma_test_table",
+                "undefined": "Undefined test label (Code: %d)",
+                "entries": [
+                    {"key": 1, "value": "警報"},
+                    {"key": 2, "value": "Warning\nsecond line"},
+                ],
+            }
+        ],
+    }
+
+
+def payload_bytes(payload):
+    return json.dumps(payload, ensure_ascii=False, separators=(",", ":")).encode("utf-8")
+
+
+def add_tar_bytes(archive, name, data):
+    info = tarfile.TarInfo(name)
+    info.size = len(data)
+    archive.addfile(info, io.BytesIO(data))
+
+
+def write_json_archive(path, payload, extra_member=False):
+    with tarfile.open(path, "w:gz") as archive:
+        add_tar_bytes(archive, "definitions.json", payload_bytes(payload))
+        add_tar_bytes(archive, ".azarashi-version", b"0.17.1\n")
+        if extra_member:
+            add_tar_bytes(archive, "src/definition/qzss_dcr_jma_test_table.h", b"injected")
+
+
+def write_header_archive(path):
+    with tarfile.open(path, "w:gz") as archive:
+        add_tar_bytes(archive, ".azarashi-version", b"0.17.1\n")
+        add_tar_bytes(archive, "src/definition/_index.h", b"// index\n")
+        add_tar_bytes(archive, "src/definition/qzss_dcr_jma_test_table.h", b"// generated\n")
+
+
+class DefinitionJsonTest(unittest.TestCase):
+    def test_valid_payload_passes_schema_validation(self):
+        definition_json.validate_definition_data(valid_payload())
+
+    def test_import_accepts_valid_json_and_writes_canonical_json(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary)
+            archive = root / "definitions.tar.gz"
+            output = root / "canonical.json"
+            write_json_archive(archive, valid_payload())
+
+            tables = import_definitions.import_definition_json(archive, output, "0.17.1")
+
+            self.assertEqual(tables, 1)
+            self.assertLessEqual(output.stat().st_size, definition_json.MAX_JSON_BYTES)
+            self.assertEqual(json.loads(output.read_text(encoding="utf-8")), valid_payload())
+
+    def assert_import_rejected(self, payload, expected_message):
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary)
+            archive = root / "definitions.tar.gz"
+            write_json_archive(archive, payload)
+            with self.assertRaises(ValueError) as raised:
+                import_definitions.import_definition_json(
+                    archive, root / "out.json", "0.17.1"
+                )
+            self.assertIn(expected_message, str(raised.exception))
+
+    def test_import_rejects_wrong_types(self):
+        payload = valid_payload()
+        payload["tables"][0]["entries"][0]["key"] = "1"
+        self.assert_import_rejected(payload, "expected integer")
+
+    def test_import_rejects_out_of_range_key(self):
+        payload = valid_payload()
+        payload["tables"][0]["entries"][0]["key"] = 1 << 64
+        self.assert_import_rejected(payload, "outside unsigned 64-bit range")
+
+    def test_import_rejects_unexpected_string_character(self):
+        payload = valid_payload()
+        payload["tables"][0]["entries"][0]["value"] += "\u202e"
+        self.assert_import_rejected(payload, "unexpected character")
+
+    def test_import_rejects_overlong_string(self):
+        payload = valid_payload()
+        payload["tables"][0]["entries"][0]["value"] = "x" * (
+            definition_json.MAX_VALUE_BYTES + 1
+        )
+        self.assert_import_rejected(payload, "string is too long")
+
+    def test_import_rejects_duplicate_entry_key(self):
+        payload = valid_payload()
+        payload["tables"][0]["entries"].append({"key": 1, "value": "duplicate"})
+        self.assert_import_rejected(payload, "duplicate entry key")
+
+    def test_import_rejects_unexpected_archive_member(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary)
+            archive = root / "definitions.tar.gz"
+            write_json_archive(archive, valid_payload(), extra_member=True)
+            with self.assertRaises(ValueError) as raised:
+                import_definitions.import_definition_json(
+                    archive, root / "out.json", "0.17.1"
+                )
+            self.assertIn("Unexpected definition artifact member", str(raised.exception))
+
+    def test_import_rejects_version_mismatch(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary)
+            archive = root / "definitions.tar.gz"
+            write_json_archive(archive, valid_payload())
+            with self.assertRaises(ValueError) as raised:
+                import_definitions.import_definition_json(
+                    archive, root / "out.json", "0.17.0"
+                )
+            self.assertIn("version does not match", str(raised.exception))
+
+    def test_header_import_removes_stale_generated_headers_and_preserves_manual_headers(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary)
+            archive = root / "rendered.tar.gz"
+            write_header_archive(archive)
+            checkout = root / "checkout"
+            definition = checkout / "src" / "definition"
+            manual = definition / "manual"
+            manual.mkdir(parents=True)
+            manual_file = manual / "ublox_qzss_svid_prn_map.h"
+            manual_file.write_text("// manual\n", encoding="utf-8")
+            stale = definition / "qzss_dcr_jma_stale.h"
+            stale.write_text("// stale\n", encoding="utf-8")
+
+            import_definitions.import_definitions(archive, checkout, "0.17.1")
+
+            self.assertEqual(
+                (definition / "qzss_dcr_jma_test_table.h").read_text(encoding="utf-8"),
+                "// generated\n",
+            )
+            self.assertFalse(stale.exists())
+            self.assertTrue(manual_file.is_file())
+
+    def test_renderer_preserves_manual_headers_and_removes_stale_generated_headers(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary)
+            out_dir = root / "definition"
+            manual = out_dir / "manual"
+            manual.mkdir(parents=True)
+            for name in (
+                "ublox_qzss_svid_prn_map.h",
+                "qzss_dcx_camf_a3_provider_identifier.h",
+            ):
+                (manual / name).write_text("// hand-written test fixture\n", encoding="utf-8")
+            stale = out_dir / "qzss_dcr_jma_stale.h"
+            stale.write_text("// stale generated header\n", encoding="utf-8")
+
+            gen_definitions.render_definitions(valid_payload(), out_dir, write_version=False)
+
+            generated = out_dir / "qzss_dcr_jma_test_table.h"
+            self.assertTrue(generated.is_file())
+            self.assertFalse(stale.exists())
+            self.assertTrue((manual / "ublox_qzss_svid_prn_map.h").is_file())
+            index = (out_dir / "_index.h").read_text(encoding="utf-8")
+            self.assertIn('#include "qzss_dcr_jma_test_table.h"', index)
+            self.assertIn('#include "manual/ublox_qzss_svid_prn_map.h"', index)
+            self.assertIn('#include "manual/qzss_dcx_camf_a3_provider_identifier.h"', index)
+
+
+if __name__ == "__main__":
+    unittest.main()
