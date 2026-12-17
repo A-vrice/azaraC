@@ -112,6 +112,35 @@ class DefinitionJsonTest(unittest.TestCase):
             [{"key": 1, "value": "警報"}, {"key": 2, "value": "3.5"}],
         )
 
+    def test_extract_failure_stops_before_incomplete_json(self):
+        class Table(dict):
+            pass
+
+        table = Table({1: "警報"})
+        table.undefined = None
+        modules = [
+            "azarashi.definitions.qzss.dcr.good_table",
+            "azarashi.definitions.qzss.dcr.broken_table",
+        ]
+
+        def tables_or_error(modname):
+            if modname.endswith("good_table"):
+                return [("qzss_dcr_jma_test_table", table)]
+            raise RuntimeError("broken module")
+
+        with tempfile.TemporaryDirectory() as temporary, \
+                mock.patch.object(gen_definitions, "find_def_path", return_value=""), \
+                mock.patch.object(gen_definitions, "iter_definition_modules", return_value=modules), \
+                mock.patch.object(gen_definitions, "tables_of", side_effect=tables_or_error), \
+                mock.patch.object(gen_definitions, "get_azarashi_version", return_value="0.17.1"), \
+                mock.patch.object(gen_definitions, "write_version_marker"):
+            output = Path(temporary) / "definitions.json"
+            with self.assertRaises(RuntimeError) as raised:
+                gen_definitions.dump_definitions_json(str(output))
+
+        self.assertIn("failed to extract definitions", str(raised.exception))
+        self.assertFalse(output.exists())
+
     def test_import_accepts_valid_json_and_writes_canonical_json(self):
         with tempfile.TemporaryDirectory() as temporary:
             root = Path(temporary)

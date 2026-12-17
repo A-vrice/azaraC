@@ -276,9 +276,10 @@ def extract_definitions():
                     "undefined": None if undefined is None else str(undefined),
                     "entries": sorted(entries, key=lambda entry: entry["key"]),
                 })
-        # azarashi 側の import 例外は種類を問わないので、1 モジュールの失敗で全体を止めず警告で続行する。
+        # 途中失敗を欠損 JSON にしない。新版でモジュールや表そのものが無くなった場合は
+        # iter_definition_modules / tables_of の結果に現れないだけなので、廃止と区別できる。
         except Exception as e:  # noqa: BLE001
-            print(f"[WARN] skip {modname}: {e}", file=sys.stderr)
+            raise RuntimeError(f"failed to extract definitions from {modname}: {e}") from e
     tables.sort(key=lambda table: (table["module"], table["name"]))
     return {
         "format": FORMAT,
