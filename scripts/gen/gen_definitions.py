@@ -228,9 +228,17 @@ def find_def_path():
     import azarashi.definitions as d
     return os.path.dirname(d.__file__)
 
+def _raise_package_scan_error(modname):
+    raise RuntimeError(f"failed to import definition package while scanning: {modname}")
+
+
 def iter_definition_modules(base_path):
     """Every module under azarashi.definitions, at any depth."""
-    for _, modname, _ in pkgutil.walk_packages([base_path], BASE_MOD + "."):
+    # pkgutil.walk_packages は onerror なしだと ImportError を握り潰す。
+    # 見えなくなった package を定義廃止と誤認しないよう、失敗は必ず生成エラーにする。
+    for _, modname, _ in pkgutil.walk_packages(
+        [base_path], BASE_MOD + ".", onerror=_raise_package_scan_error
+    ):
         yield modname
 
 def tables_of(modname):
