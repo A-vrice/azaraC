@@ -112,6 +112,28 @@ class DefinitionJsonTest(unittest.TestCase):
             [{"key": 1, "value": "警報"}, {"key": 2, "value": "3.5"}],
         )
 
+    def test_package_scan_import_error_fails_instead_of_hiding_tables(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            package = Path(temporary) / "testdefs"
+            broken = package / "brokenpkg"
+            broken.mkdir(parents=True)
+            (package / "__init__.py").write_text("", encoding="utf-8")
+            (broken / "__init__.py").write_text(
+                "raise ImportError('broken package')\n", encoding="utf-8"
+            )
+
+            sys.path.insert(0, temporary)
+            try:
+                with mock.patch.object(gen_definitions, "BASE_MOD", "testdefs"), \
+                        self.assertRaises(RuntimeError) as raised:
+                    list(gen_definitions.iter_definition_modules(str(package)))
+            finally:
+                sys.path.remove(temporary)
+                sys.modules.pop("testdefs", None)
+                sys.modules.pop("testdefs.brokenpkg", None)
+
+        self.assertIn("failed to import definition package", str(raised.exception))
+
     def test_extract_failure_stops_before_incomplete_json(self):
         class Table(dict):
             pass
