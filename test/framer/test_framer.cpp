@@ -1043,3 +1043,92 @@ TEST_CASE("UBX: corrupted numWords (down) with fake sync in payload body does no
     CHECK(out.bits[0] == 0x53);
     CHECK(out.bits[1] == 0xAC);
 }
+
+TEST_CASE("UBX: checksum collision at shortened suspect boundary does not seed payload sync") {
+    // 短縮ドレインの終端が本来のペイロード内にあり、そこの2バイトが偶然チェックサムに一致するケース。
+    // CK_B に来たペイロード内の 0xB5 を同期候補にすると、直後の L1S を偽フレームが呑む。
+    struct CollisionCase { uint8_t wire_len; uint8_t wire_num_words; };
+    const CollisionCase cases[] = {
+        {48, 8},   // numWords だけ 10 -> 8 に化ける
+        {40, 10},  // LEN だけ 48 -> 40 に化ける
+    };
+
+    for (const auto& tc : cases) {
+        std::vector<uint8_t> payload(48, 0x00);
+        payload[0] = 0x00;  // gnssId = GPS
+        payload[1] = 32;
+        payload[4] = tc.wire_num_words;
+        payload[42] = 0x62;
+        payload[43] = 0x02;
+        payload[44] = 0x13;
+        payload[45] = 0x28;
+        payload[46] = 0x00;
+
+        // payload[31] を調整し、短縮境界の40バイトに対する CK_B がちょうど 0xB5 になる衝突を作る。
+        uint8_t boundary_cka = 0;
+        uint8_t boundary_ckb = 0;
+        bool collision = false;
+        for (uint16_t filler = 0; filler < 256 && !collision; ++filler) {
+            payload[31] = static_cast<uint8_t>(filler);
+            boundary_cka = 0;
+            boundary_ckb = 0;
+            const uint8_t wire_header[] = {0x02, 0x13, tc.wire_len, 0x00};
+            for (uint8_t b : wire_header) {
+                boundary_cka += b;
+                boundary_ckb += boundary_cka;
+            }
+            for (size_t i = 0; i < 40; ++i) {
+                boundary_cka += payload[i];
+                boundary_ckb += boundary_cka;
+            }
+            collision = (boundary_ckb == 0xB5);
+        }
+        REQUIRE(collision);
+        payload[40] = boundary_cka;
+        payload[41] = 0xB5;
+
+        // 送信側は LEN=48, numWords=10 の正しいフレームを送り、線上で1フィールドだけ化けた想定にする。
+        std::vector<uint8_t> sender_payload = payload;
+        sender_payload[4] = 10;
+        uint8_t sender_cka = 0;
+        uint8_t sender_ckb = 0;
+        const uint8_t sender_header[] = {0x02, 0x13, 48, 0x00};
+        for (uint8_t b : sender_header) {
+            sender_cka += b;
+            sender_ckb += sender_cka;
+        }
+        for (uint8_t b : sender_payload) {
+            sender_cka += b;
+            sender_ckb += sender_cka;
+        }
+
+        std::vector<uint8_t> stream;
+        stream.push_back(0xB5);
+        stream.push_back(0x62);
+        stream.push_back(0x02);
+        stream.push_back(0x13);
+        stream.push_back(tc.wire_len);
+        stream.push_back(0x00);
+        stream.insert(stream.end(), payload.begin(), payload.end());
+        stream.push_back(sender_cka);
+        stream.push_back(sender_ckb);
+
+        uint8_t nav_bits[32] = {};
+        nav_bits[0] = 0x53;
+        nav_bits[1] = 0xAC;
+        auto l1s_pkt = makeUbxSfrbx(2, nav_bits);
+        stream.insert(stream.end(), l1s_pkt.begin(), l1s_pkt.end());
+
+        UbxFramer framer;
+        Frame out{};
+        int found = 0;
+        for (auto b : stream) {
+            if (framer.feed(b, out)) ++found;
+        }
+        INFO("wire_len=", static_cast<unsigned>(tc.wire_len), " wire_num_words=", static_cast<unsigned>(tc.wire_num_words));
+        REQUIRE(found == 1);
+        CHECK(out.svid == 184);
+        CHECK(out.bits[0] == 0x53);
+        CHECK(out.bits[1] == 0xAC);
+    }
+}
