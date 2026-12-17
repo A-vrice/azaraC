@@ -91,12 +91,14 @@ bool UbxFramer::feed(uint8_t b, Frame& out) {
         break;
     case St::CK_B:
         _st = St::SYNC1;
-        // b は次フレームの同期候補にもなる: どの拒否でも 0xB5 の候補を残す
-        if (b != _ck_b) { if (b == 0xB5 && !_suspect) _st = St::SYNC2; return false; }
-        if (_len > sizeof(_buf)) { if (b == 0xB5) _st = St::SYNC2; return false; }
+        // 正常な境界候補では b を次フレームの同期候補に残す。
+        // 長さ不整合を検出済みのフレームでは b 自体がペイロード内のバイトなので同期候補にしない。
+        const bool can_resync = (b == 0xB5) && !_suspect;
+        if (b != _ck_b) { if (can_resync) _st = St::SYNC2; return false; }
+        if (_len > sizeof(_buf)) { if (can_resync) _st = St::SYNC2; return false; }
         // class=0x02 id=0x13 = RXM-SFRBX
-        if (_class != 0x02 || _id != 0x13) { if (b == 0xB5) _st = St::SYNC2; return false; }
-        if (!parse(out)) { if (b == 0xB5) _st = St::SYNC2; return false; }
+        if (_class != 0x02 || _id != 0x13) { if (can_resync) _st = St::SYNC2; return false; }
+        if (!parse(out)) { if (can_resync) _st = St::SYNC2; return false; }
         return true;
     }
     return false;
