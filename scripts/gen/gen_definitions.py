@@ -869,6 +869,7 @@ def render_definitions(data, out_dir, write_version=True):
     all_varnames = {varname for _, varname, _, _ in tables}
 
     generated = []
+    rendered = []
     for modname, varname, entries, use_optional in tables:
         hdr = build_header(
             modname, varname, entries, ver, all_varnames,
@@ -877,8 +878,13 @@ def render_definitions(data, out_dir, write_version=True):
         if hdr is None:
             print(f"[SKIP] {varname}: no integer keys", file=sys.stderr)
             continue
-        write_file(os.path.join(out_dir, f"{varname}.h"), hdr)
+        rendered.append((varname, hdr))
         generated.append(varname)
+
+    # すべての描画が成功してから書き込む。途中のテーブルで失敗したときに、
+    # 一部だけ新しいヘッダと旧い _index.h / 版マーカーが混在するのを防ぐ。
+    for varname, hdr in rendered:
+        write_file(os.path.join(out_dir, f"{varname}.h"), hdr)
 
     # _index.h: 手書きヘッダを最後に置き、生成分はアルファベット順のまま保つ。
     # 手書きは manual/ に置き、「src/definition/ 直下はすべて生成物」を成り立たせる。
