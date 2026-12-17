@@ -20,14 +20,27 @@ HEADER = re.compile(r"src/definition/(?:_index|qzss_[a-z0-9_]+)\.h")
 VERSION = ".azarashi-version"
 INDEX = "src/definition/_index.h"
 JSON_DATA = "definitions.json"
+MAX_ARTIFACT_MEMBERS = 512
+MAX_JSON_ARTIFACT_BYTES = MAX_JSON_BYTES + 1024
+MAX_RENDERED_ARTIFACT_BYTES = 8 * 1024 * 1024
 
 
-def collect_members(archive, allowed):
+# tar の走査でも gzip 展開は進むため、メンバーごとのヘッダを読んだ時点で
+# 非圧縮サイズの合計を制限する。ファイル内容の上限だけでは gzip bomb の CPU 消費を止められない。
+def collect_members(archive, allowed, max_total_bytes):
     members = {}
-    for member in archive:
+    total_bytes = 0
+    for member_count, member in enumerate(archive, 1):
+        if member_count > MAX_ARTIFACT_MEMBERS:
+            raise ValueError(f"Definition artifact has too many members (limit {MAX_ARTIFACT_MEMBERS})")
         name = member.name
-        if not member.isfile() or name in members or not allowed(name):
+        if member.size < 0 or not member.isfile() or name in members or not allowed(name):
             raise ValueError(f"Unexpected definition artifact member: {name!r}")
+        total_bytes += member.size
+        if total_bytes > max_total_bytes:
+            raise ValueError(
+                f"Definition artifact uncompressed data exceeds {max_total_bytes} bytes"
+            )
         members[name] = member
     return members
 
@@ -46,6 +59,7 @@ def import_definitions(archive_path, root, expected_version):
         members = collect_members(
             archive,
             lambda name: name == VERSION or HEADER.fullmatch(name),
+            MAX_RENDERED_ARTIFACT_BYTES,
         )
         if VERSION not in members or INDEX not in members or len(members) < 3:
             raise ValueError("Incomplete definition artifact")
@@ -66,7 +80,11 @@ def import_definitions(archive_path, root, expected_version):
 def import_definition_json(archive_path, output_path, expected_version):
     """Validate the data-only JSON artifact and write its canonical JSON."""
     with tarfile.open(archive_path, "r:gz") as archive:
-        members = collect_members(archive, lambda name: name in {VERSION, JSON_DATA})
+        members = collect_members(
+            archive,
+            lambda name: name in {VERSION, JSON_DATA},
+            MAX_JSON_ARTIFACT_BYTES,
+        )
         if VERSION not in members or JSON_DATA not in members or len(members) != 2:
             raise ValueError("Incomplete definition data artifact")
 
