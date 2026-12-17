@@ -266,6 +266,8 @@ def extract_definitions():
                 for key, value in obj.items():
                     if not isinstance(key, int) or isinstance(key, bool):
                         continue
+                    if not isinstance(value, (str, int, float)):
+                        continue
                     entries.append({"key": key, "value": str(value)})
                 undefined = getattr(obj, "undefined", None)
                 tables.append({

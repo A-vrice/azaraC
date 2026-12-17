@@ -8,6 +8,7 @@ import tarfile
 import tempfile
 import unittest
 from pathlib import Path
+from unittest import mock
 
 ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT / "scripts" / "gen"))
@@ -64,6 +65,31 @@ def write_header_archive(path):
 class DefinitionJsonTest(unittest.TestCase):
     def test_valid_payload_passes_schema_validation(self):
         definition_json.validate_definition_data(valid_payload())
+
+    def test_extract_omits_non_scalar_values(self):
+        class Table(dict):
+            pass
+
+        table = Table({0: None, 1: "警報", 2: 3.5})
+        table.undefined = "Undefined test label (Code: %d)"
+        with mock.patch.object(gen_definitions, "find_def_path", return_value=""), \
+                mock.patch.object(
+                    gen_definitions,
+                    "iter_definition_modules",
+                    return_value=["azarashi.definitions.qzss.dcr.test_table"],
+                ), \
+                mock.patch.object(
+                    gen_definitions,
+                    "tables_of",
+                    return_value=[("qzss_dcr_jma_test_table", table)],
+                ), \
+                mock.patch.object(gen_definitions, "get_azarashi_version", return_value="0.17.1"):
+            data = gen_definitions.extract_definitions()
+
+        self.assertEqual(
+            data["tables"][0]["entries"],
+            [{"key": 1, "value": "警報"}, {"key": 2, "value": "3.5"}],
+        )
 
     def test_import_accepts_valid_json_and_writes_canonical_json(self):
         with tempfile.TemporaryDirectory() as temporary:
