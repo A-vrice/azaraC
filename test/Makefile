@@ -166,8 +166,14 @@ $(TEST_BIN): $(OBJS)
 %.o: %.cpp
 	$(CXX) $(CXXFLAGS) $(CXXFLAGS_EXTRA) -c $< -o $@
 
-run: all test-clock-idle utf8-trim config-policies
+run: all test-clock-idle utf8-trim config-policies definition-json
 	$(RUN_PREFIX)$(TEST_BIN)
+
+# update-definitions の信頼境界を跨ぐ JSON のスキーマと、描画時の stale/manual ヘッダ規則を検証する。
+# azarashi は不要（stdlib のみ）なのでホストテストと同じゲートに含める。
+.PHONY: definition-json
+definition-json:
+	$(PYTHON) -B scripts/test_definition_json.py
 
 # 縮小バジェット経路の検証（既定は 63 = 仕様最大）。打ち切りを含む MAX_PAGES
 # 依存の分岐を通すため -B で全体を再ビルドする。CXXFLAGS_EXTRA は依存関係に
