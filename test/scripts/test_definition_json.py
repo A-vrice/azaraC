@@ -4,6 +4,7 @@
 import gzip
 import io
 import json
+import re
 import sys
 import tarfile
 import tempfile
@@ -86,6 +87,20 @@ def write_header_archive(path):
 class DefinitionJsonTest(unittest.TestCase):
     def test_valid_payload_passes_schema_validation(self):
         definition_json.validate_definition_data(valid_payload())
+
+    def test_schema_accepts_ublox_table_name(self):
+        payload = valid_payload()
+        payload["tables"][0]["module"] = "azarashi.definitions.qzss.ubx.test_table"
+        payload["tables"][0]["name"] = "ublox_qzss_test_table"
+        definition_json.validate_definition_data(payload)
+
+    def test_array_bounds_do_not_add_base_and_size(self):
+        entries = {key: "x" for key in range(65525, 65536)}
+        expected = "id < TEST_TABLE_BASE || id - TEST_TABLE_BASE >= TEST_TABLE_SIZE"
+        for emitter in (gen_definitions.emit_array, gen_definitions.emit_array_optional):
+            body = emitter("test_table", entries, "TEST_TABLE", "uint16_t")
+            self.assertIn(expected, body)
+            self.assertNotIn("id >= TEST_TABLE_BASE + TEST_TABLE_SIZE", body)
 
     def test_extract_omits_non_scalar_values(self):
         class Table(dict):
@@ -174,7 +189,15 @@ class DefinitionJsonTest(unittest.TestCase):
 
             self.assertEqual(tables, 1)
             self.assertLessEqual(output.stat().st_size, definition_json.MAX_JSON_BYTES)
-            self.assertEqual(json.loads(output.read_text(encoding="utf-8")), valid_payload())
+            expected = (
+                '{"azarashi_version":"0.17.1","format":"azarac-definitions-json",'
+                '"format_version":1,"tables":[{"entries":[{"key":1,"value":"警報"},'
+                '{"key":2,"value":"Warning\\nsecond line"}],'
+                '"module":"azarashi.definitions.qzss.dcr.test_table",'
+                '"name":"qzss_dcr_jma_test_table",'
+                '"undefined":"Undefined test label (Code: %d)"}]}\n'
+            )
+            self.assertEqual(output.read_text(encoding="utf-8"), expected)
 
     def assert_import_rejected(self, payload, expected_message):
         with tempfile.TemporaryDirectory() as temporary:
@@ -275,6 +298,28 @@ class DefinitionJsonTest(unittest.TestCase):
             self.assertFalse(stale.exists())
             self.assertTrue(manual_file.is_file())
 
+    def test_header_import_accepts_ublox_generated_headers(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary)
+            archive = root / "rendered.tar.gz"
+            with tarfile.open(archive, "w:gz") as output_archive:
+                add_tar_bytes(output_archive, ".azarashi-version", b"0.17.1\n")
+                add_tar_bytes(output_archive, "src/definition/_index.h", b"// index\n")
+                add_tar_bytes(output_archive, "src/definition/ublox_qzss_test_table.h", b"// ublox\n")
+            checkout = root / "checkout"
+            definition = checkout / "src" / "definition"
+            definition.mkdir(parents=True)
+            stale = definition / "ublox_qzss_stale.h"
+            stale.write_text("// stale\n", encoding="utf-8")
+
+            import_definitions.import_definitions(archive, checkout, "0.17.1")
+
+            self.assertEqual(
+                (definition / "ublox_qzss_test_table.h").read_text(encoding="utf-8"),
+                "// ublox\n",
+            )
+            self.assertFalse(stale.exists())
+
     def test_renderer_accepts_compressible_input_larger_than_u16_pool_range(self):
         entries = [
             {"key": key, "value": f"{key % 100} common shared regional suffix"}
@@ -286,9 +331,30 @@ class DefinitionJsonTest(unittest.TestCase):
         self.assertGreater(raw_pool_bytes, gen_definitions.MAX_POOL_OFFSET)
 
         with tempfile.TemporaryDirectory() as temporary:
-            gen_definitions.render_definitions(
-                payload, Path(temporary) / "definition", write_version=False
+            out_dir = Path(temporary) / "definition"
+            gen_definitions.render_definitions(payload, out_dir, write_version=False)
+
+            header = out_dir / "qzss_dcr_jma_test_table.h"
+            self.assertTrue(header.is_file())
+            text = header.read_text(encoding="utf-8")
+            self.assertIn("PARENT_POOL", text)
+            all_offsets = [
+                int(match)
+                for match in re.findall(r"^\s+\{(\d+)u(?:, \d+u)?\}", text, re.MULTILINE)
+            ]
+            self.assertLessEqual(max(all_offsets), gen_definitions.MAX_POOL_OFFSET)
+            table_match = re.search(
+                r"QZSS_DCR_JMA_TEST_TABLE_TABLE\[\][^=]*= \{(.*?)\n\};",
+                text,
+                re.DOTALL,
             )
+            self.assertIsNotNone(table_match)
+            offsets = [
+                int(match)
+                for match in re.findall(r"^\s+\{(\d+)u(?:, \d+u)?\}", table_match.group(1), re.MULTILINE)
+            ]
+            self.assertEqual(len(offsets), len(entries))
+            self.assertLessEqual(max(offsets), gen_definitions.MAX_POOL_OFFSET)
 
     def test_renderer_rejects_pool_offsets_that_do_not_fit_u16(self):
         payload = valid_payload()
