@@ -50,7 +50,7 @@ azaraC/
 │   └── definition/           # 自動生成定義テーブル（140ファイル、_index.h で集約）
 │       └── manual/           # 手書きの定義テーブル（2ファイル。生成器は触らない）
 ├── scripts/                  # 定義ファイル生成スクリプト
-│   ├── gen/                  # 定義生成（gen_definitions.py, strategy.py）
+│   ├── gen/                  # 定義生成（gen_definitions.py, definition_json.py, import_definitions.py, strategy.py）
 │   └── analysis/             # 静的解析サマリ（cppcheck_summary.py, gcovr_summary.py）
 ├── test/                     # テスト
 │   ├── Makefile
@@ -165,9 +165,12 @@ make -C test fuzz FUZZ_ITERATIONS=100000
 
 ```text
 azarashi (PyPI) → definition/*.py
-    ↓ scripts/gen/gen_definitions.py --out-dir src/definition
+    ↓ scripts/gen/gen_definitions.py --dump-json definitions.json   (generate: read-only)
+definitions.json + .azarashi-version
+    ↓ scripts/gen/import_definitions.py --json-out …               (validate: schema検証)
+    ↓ scripts/gen/gen_definitions.py --from-json …                 (validate: trusted checkoutで描画)
 src/definition/*.h
-    ↓ GitHub Actions (毎日 06:00 UTC)
+    ↓ GitHub Actions (毎日 06:00 UTC、validateのゲート通過後)
 PR自動作成 → レビュー → マージ
 ```
 
@@ -180,7 +183,7 @@ python scripts/gen/gen_definitions.py --out-dir src/definition
 
 生成ヘッダには `// Specs: IS-QZSS-DCR-017 / IS-QZSS-DCX-004 Rev.004 / EWSS CAMF Issue 1.2` が入る（`scripts/gen/gen_definitions.py` の `SPEC_BASELINE`）。仕様を改訂したらここを更新すること。azarashiの版だけでは「どの仕様に追随した更新か」が `git diff` から読めないためである。
 
-自動更新PRは、作成前に `make -C test run` と `make -C test bench` を実行する（`.github/workflows/update-definitions.yml`）。既定の `GITHUB_TOKEN` で作ったPRは `push` でCIが起動せず、`pull_request` も承認待ちで止まるため、ゲートはPR作成前に置いている。ラベル出力が変わる更新はこのゲートで止まり、互換性を人が判断して `labels.golden` を更新する設計である。
+自動更新PRは、azarashiを実行するread-onlyのgenerateジョブでJSONだけを抽出し、trusted checkoutのvalidateジョブでschema検証・描画してから `make -C test run` / `make -C test bench` / `make -C test check` / Arduino compileを通す（`.github/workflows/update-definitions.yml`）。write権限を持つprジョブは、validateが作ったヘッダをファイル名検証で取り込むだけで、JSONのparseや描画は実行しない。既定の `GITHUB_TOKEN` で作ったPRは `push` でCIが起動せず、`pull_request` も承認待ちで止まるため、ゲートはPR作成前に置いている。ラベル出力が変わる更新はこのゲートで止まり、互換性を人が判断して `labels.golden` を更新する設計である。
 
 ### 手書きの定義ヘッダ（`src/definition/manual/`）
 
