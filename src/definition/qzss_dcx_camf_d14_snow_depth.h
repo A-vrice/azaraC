@@ -68,7 +68,7 @@ static const QZSS_DCX_CAMF_D14_SNOW_DEPTH_Entry QZSS_DCX_CAMF_D14_SNOW_DEPTH_TAB
     {920u, 0u}
 };
 [[nodiscard]] inline std::optional<std::string_view> qzss_dcx_camf_d14_snow_depth_lookup(uint8_t id) noexcept {
-    if (id < QZSS_DCX_CAMF_D14_SNOW_DEPTH_BASE || id >= QZSS_DCX_CAMF_D14_SNOW_DEPTH_BASE + QZSS_DCX_CAMF_D14_SNOW_DEPTH_SIZE) return std::nullopt;
+    if (id < QZSS_DCX_CAMF_D14_SNOW_DEPTH_BASE || id - QZSS_DCX_CAMF_D14_SNOW_DEPTH_BASE >= QZSS_DCX_CAMF_D14_SNOW_DEPTH_SIZE) return std::nullopt;
     azarac_pgm_ptr p = AZARAC_PGM_PTR(QZSS_DCX_CAMF_D14_SNOW_DEPTH_TABLE) + static_cast<size_t>(id - 0u) * sizeof(QZSS_DCX_CAMF_D14_SNOW_DEPTH_Entry);
     uint16_t off = azarac_read_word(p, offsetof(QZSS_DCX_CAMF_D14_SNOW_DEPTH_Entry, offset));
     uint8_t pi = azarac_read_byte(p, offsetof(QZSS_DCX_CAMF_D14_SNOW_DEPTH_Entry, parent));

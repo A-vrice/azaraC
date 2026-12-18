@@ -50,7 +50,7 @@ static const QZSS_DCX_CAMF_D6_TEMPERATURE_RANGE_Entry QZSS_DCX_CAMF_D6_TEMPERATU
     {238u, 1u}
 };
 [[nodiscard]] inline std::optional<std::string_view> qzss_dcx_camf_d6_temperature_range_lookup(uint8_t id) noexcept {
-    if (id < QZSS_DCX_CAMF_D6_TEMPERATURE_RANGE_BASE || id >= QZSS_DCX_CAMF_D6_TEMPERATURE_RANGE_BASE + QZSS_DCX_CAMF_D6_TEMPERATURE_RANGE_SIZE) return std::nullopt;
+    if (id < QZSS_DCX_CAMF_D6_TEMPERATURE_RANGE_BASE || id - QZSS_DCX_CAMF_D6_TEMPERATURE_RANGE_BASE >= QZSS_DCX_CAMF_D6_TEMPERATURE_RANGE_SIZE) return std::nullopt;
     azarac_pgm_ptr p = AZARAC_PGM_PTR(QZSS_DCX_CAMF_D6_TEMPERATURE_RANGE_TABLE) + static_cast<size_t>(id - 0u) * sizeof(QZSS_DCX_CAMF_D6_TEMPERATURE_RANGE_Entry);
     uint16_t off = azarac_read_word(p, offsetof(QZSS_DCX_CAMF_D6_TEMPERATURE_RANGE_Entry, offset));
     uint8_t pi = azarac_read_byte(p, offsetof(QZSS_DCX_CAMF_D6_TEMPERATURE_RANGE_Entry, parent));
