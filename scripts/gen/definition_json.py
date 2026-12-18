@@ -35,7 +35,7 @@ VERSION_RE = re.compile(
     r"(?:\+[A-Za-z0-9]+(?:[.-][A-Za-z0-9]+)*)?\Z"
 )
 MODULE_RE = re.compile(r"azarashi\.definitions(?:\.[a-z0-9_]+)+\Z")
-NAME_RE = re.compile(r"qzss_[a-z0-9_]+\Z")
+NAME_RE = re.compile(r"(?:qzss|ublox_qzss)_[a-z0-9_]+\Z")
 
 
 class DefinitionJsonError(ValueError):

@@ -16,7 +16,7 @@ from definition_json import (
     validate_version,
 )
 
-HEADER = re.compile(r"src/definition/(?:_index|qzss_[a-z0-9_]+)\.h")
+HEADER = re.compile(r"src/definition/(?:_index|qzss_[a-z0-9_]+|ublox_qzss_[a-z0-9_]+)\.h")
 VERSION = ".azarashi-version"
 INDEX = "src/definition/_index.h"
 JSON_DATA = "definitions.json"
@@ -72,9 +72,10 @@ def import_definitions(archive_path, root, expected_version):
             with archive.extractfile(member) as source, destination.open("wb") as output:
                 shutil.copyfileobj(source, output)
 
-        for old in (root / "src/definition").glob("qzss_*.h"):
-            if old.relative_to(root).as_posix() not in members:
-                old.unlink()
+        for pattern in ("qzss_*.h", "ublox_qzss_*.h"):
+            for old in (root / "src/definition").glob(pattern):
+                if old.relative_to(root).as_posix() not in members:
+                    old.unlink()
 
 
 def import_definition_json(archive_path, output_path, expected_version):
