@@ -320,6 +320,43 @@ class DefinitionJsonTest(unittest.TestCase):
             )
             self.assertFalse(stale.exists())
 
+    def test_array_strategy_remains_below_u16_top_boundary(self):
+        keys = list(range(0xFFFF - 11, 0xFFFF))
+
+        self.assertEqual(gen_definitions.choose(keys), "array")
+        body = gen_definitions.emit_array(
+            "test_table", {key: "x" for key in keys}, "TEST_TABLE", "uint16_t"
+        )
+        self.assertIn("id >= TEST_TABLE_BASE + TEST_TABLE_SIZE", body)
+
+    def test_array_strategy_rejects_full_key_type_range(self):
+        self.assertEqual(gen_definitions.choose(list(range(0x100))), "binary_search")
+        self.assertEqual(gen_definitions.choose(list(range(0x10000))), "binary_search")
+
+    def test_renderer_uses_wrap_safe_array_bound_at_u16_top_boundary(self):
+        keys = list(range(0xFFFF - 10, 0x10000))
+        self.assertEqual(gen_definitions.choose(keys), "array")
+        payload = valid_payload()
+        payload["tables"][0]["entries"] = [
+            {"key": key, "value": f"label {key}"}
+            for key in keys
+        ]
+
+        with tempfile.TemporaryDirectory() as temporary:
+            out_dir = Path(temporary) / "definition"
+            gen_definitions.render_definitions(payload, out_dir, write_version=False)
+
+            text = (out_dir / "qzss_dcr_jma_test_table.h").read_text(encoding="utf-8")
+            self.assertIn("strategy array", text)
+            self.assertIn(
+                "id - QZSS_DCR_JMA_TEST_TABLE_BASE >= QZSS_DCR_JMA_TEST_TABLE_SIZE",
+                text,
+            )
+            self.assertNotIn(
+                "id >= QZSS_DCR_JMA_TEST_TABLE_BASE + QZSS_DCR_JMA_TEST_TABLE_SIZE",
+                text,
+            )
+
     def test_renderer_accepts_compressible_input_larger_than_u16_pool_range(self):
         entries = [
             {"key": key, "value": f"{key % 100} common shared regional suffix"}
