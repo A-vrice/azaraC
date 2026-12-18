@@ -650,7 +650,7 @@ def emit_array(varname, entries, guard, kt):
         ",\n".join(f"    {{{off}u}}" for off, _ in offsets),
         "};",
         f"[[nodiscard]] inline const char* {varname}_lookup({kt} id) noexcept {{",
-        f"    if (id < {guard}_BASE || id >= {guard}_BASE + {guard}_SIZE) return nullptr;",
+        f"    if (id < {guard}_BASE || id - {guard}_BASE >= {guard}_SIZE) return nullptr;",
         f"    azarac_pgm_ptr p = AZARAC_PGM_PTR({guard}_TABLE) + static_cast<size_t>(id - {base}u) * sizeof({guard}_Entry);",
         f"    uint16_t off = azarac_read_word(p, offsetof({guard}_Entry, offset));",
         f"    return azarac_pgm_copy(AZARAC_PGM_PTR({guard}_POOL) + off);",
@@ -671,7 +671,7 @@ def emit_array_optional(varname, entries, guard, kt):
     decls, fetch = avr_positional_label_storage(guard, table, "p")
     avr_body = "\n".join(decls + [
         f"[[nodiscard]] inline std::optional<std::string_view> {varname}_lookup({kt} id) noexcept {{",
-        f"    if (id < {guard}_BASE || id >= {guard}_BASE + {guard}_SIZE) return std::nullopt;",
+        f"    if (id < {guard}_BASE || id - {guard}_BASE >= {guard}_SIZE) return std::nullopt;",
         f"    azarac_pgm_ptr p = AZARAC_PGM_PTR({guard}_TABLE) + static_cast<size_t>(id - {base}u) * sizeof({guard}_Entry);",
         *[f"    {line}" for line in fetch],
         "}",
