@@ -39,60 +39,65 @@ def _split_offsets(text: bytes) -> list:
     return [k for k in range(1, len(text)) if text[k] & 0xC0 != 0x80]
 
 
-_ROLLING_MASK = (1 << 64) - 1
-
-
-def _mix64(value):
-    value &= _ROLLING_MASK
-    value = ((value ^ (value >> 30)) * 0xBF58476D1CE4E5B9) & _ROLLING_MASK
-    value = ((value ^ (value >> 27)) * 0x94D049BB133111EB) & _ROLLING_MASK
-    return value ^ (value >> 31)
-
-
-def _rolling_hashes(seq):
-    hashes = [0] * (len(seq) + 1)
-    value = 0
-    for index, byte in enumerate(seq, 1):
-        value = ((value * 257) + byte) & _ROLLING_MASK
-        hashes[index] = value
-    return hashes
-
-
-def _part_key(hash_value, length):
-    return _mix64(hash_value ^ _mix64(length + 0x9E3779B97F4A7C15))
-
-
 def _count_parts(texts, splits_by_text, reverse):
-    """Count proper prefixes or suffixes without materializing them.
+    """Count proper prefixes or suffixes exactly without materializing them.
 
-    The count only chooses compression candidates. Parent/child bytes are
-    reconstructed from the original labels after selection, so even a hash
-    collision cannot change the label content that is rendered.
+    Group ids are rebuilt one byte depth at a time. The temporary edge map only
+    covers the current depth, so long distinct labels cost time proportional to
+    their input bytes rather than copies of every prefix and suffix.
     """
-    import bisect
     from array import array
 
-    keys = array("Q")
+    total = sum(len(splits) for splits in splits_by_text)
+    flat_counts = array("I", [0]) * total
+    seqs = []
+    needed_positions = []
+    offsets = []
+    offset = 0
     for text, splits in zip(texts, splits_by_text):
-        seq = text[::-1] if reverse else text
-        hashes = _rolling_hashes(seq)
-        for split in splits:
-            part_len = len(text) - split if reverse else split
-            keys.append(_part_key(hashes[part_len], part_len))
+        seqs.append(text[::-1] if reverse else text)
+        if reverse:
+            positions = array("I", (len(text) - split for split in reversed(splits)))
+        else:
+            positions = splits
+        needed_positions.append(positions)
+        offsets.append(offset)
+        offset += len(splits)
 
-    ordered = sorted(keys)
-    del keys
-    counts = array("I")
-    for text, splits in zip(texts, splits_by_text):
-        seq = text[::-1] if reverse else text
-        hashes = _rolling_hashes(seq)
-        for split in splits:
-            part_len = len(text) - split if reverse else split
-            key = _part_key(hashes[part_len], part_len)
-            counts.append(
-                bisect.bisect_right(ordered, key) - bisect.bisect_left(ordered, key)
-            )
-    return counts
+    active = [i for i, text in enumerate(texts) if len(text) > 1]
+    group_ids = [0] * len(texts)
+    position_indexes = [0] * len(texts)
+    max_len = max((len(text) for text in texts), default=0)
+    for depth in range(1, max_len):
+        edge_to_group = {}
+        group_counts = []
+        next_active = []
+        for i in active:
+            seq = seqs[i]
+            if len(seq) <= depth:
+                continue
+            edge_key = (group_ids[i] << 8) | seq[depth - 1]
+            group_id = edge_to_group.get(edge_key)
+            if group_id is None:
+                group_id = len(group_counts) + 1
+                edge_to_group[edge_key] = group_id
+                group_counts.append(0)
+            group_counts[group_id - 1] += 1
+            group_ids[i] = group_id
+            next_active.append(i)
+
+        for i in next_active:
+            position_index = position_indexes[i]
+            positions = needed_positions[i]
+            if position_index < len(positions) and positions[position_index] == depth:
+                ordinal = len(splits_by_text[i]) - 1 - position_index if reverse else position_index
+                flat_counts[offsets[i] + ordinal] = group_counts[group_ids[i] - 1]
+                position_indexes[i] += 1
+
+        active = next_active
+        if not active:
+            break
+    return flat_counts
 
 
 def factor_parents(labels: dict, min_len: int = 4,
@@ -123,8 +128,8 @@ def factor_parents(labels: dict, min_len: int = 4,
     baseline = sum(len(t) + 1 for t in texts)
     splits_by_text = [_split_offsets(t) for t in texts]
 
-    # Counting hashes and sorting them keeps the distinct-label worst case
-    # linear-ish in the input instead of repeatedly copying every prefix/suffix.
+    # Count exact prefixes/suffixes byte depth by byte depth instead of
+    # repeatedly copying every candidate slice.
     prefix_counts = _count_parts(texts, splits_by_text, reverse=False)
     suffix_counts = _count_parts(texts, splits_by_text, reverse=True)
 
