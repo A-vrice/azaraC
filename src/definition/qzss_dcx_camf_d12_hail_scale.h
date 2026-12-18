@@ -39,7 +39,7 @@ static const QZSS_DCX_CAMF_D12_HAIL_SCALE_Entry QZSS_DCX_CAMF_D12_HAIL_SCALE_TAB
     {1207u}
 };
 [[nodiscard]] inline std::optional<std::string_view> qzss_dcx_camf_d12_hail_scale_lookup(uint8_t id) noexcept {
-    if (id < QZSS_DCX_CAMF_D12_HAIL_SCALE_BASE || id - QZSS_DCX_CAMF_D12_HAIL_SCALE_BASE >= QZSS_DCX_CAMF_D12_HAIL_SCALE_SIZE) return std::nullopt;
+    if (id < QZSS_DCX_CAMF_D12_HAIL_SCALE_BASE || id >= QZSS_DCX_CAMF_D12_HAIL_SCALE_BASE + QZSS_DCX_CAMF_D12_HAIL_SCALE_SIZE) return std::nullopt;
     azarac_pgm_ptr p = AZARAC_PGM_PTR(QZSS_DCX_CAMF_D12_HAIL_SCALE_TABLE) + static_cast<size_t>(id - 0u) * sizeof(QZSS_DCX_CAMF_D12_HAIL_SCALE_Entry);
     uint16_t off = azarac_read_word(p, offsetof(QZSS_DCX_CAMF_D12_HAIL_SCALE_Entry, offset));
     return azarac_pgm_view_z(AZARAC_PGM_PTR(QZSS_DCX_CAMF_D12_HAIL_SCALE_POOL) + off);

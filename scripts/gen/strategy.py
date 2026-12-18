@@ -21,6 +21,10 @@ def choose(keys: list) -> str:
     fill = n / span if span > 0 else 1.0
     if mx > 0xFFFF:   return "binary_search"
     if n <= 10:       return "switch"
+    # キー型の全範囲を使う連続表では SIZE 自体がキー型に入らない。
+    # 上端だけに触れる途中開始の表は、描画側が折り返さない境界式を選ぶ。
+    if mn == 0 and n == mx + 1 and mx in (0xFF, 0xFFFF):
+        return "binary_search"
     # array indexes by `id - BASE`: a gap in the key range would silently shift every later entry (wrong labels), so require contiguity.
     if fill >= 0.6 and span == n: return "array"
     return "binary_search"

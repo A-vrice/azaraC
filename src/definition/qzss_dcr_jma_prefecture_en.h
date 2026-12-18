@@ -81,7 +81,7 @@ static const QZSS_DCR_JMA_PREFECTURE_EN_Entry QZSS_DCR_JMA_PREFECTURE_EN_TABLE[]
     {330u, 1u}
 };
 [[nodiscard]] inline std::optional<std::string_view> qzss_dcr_jma_prefecture_en_lookup(uint8_t id) noexcept {
-    if (id < QZSS_DCR_JMA_PREFECTURE_EN_BASE || id - QZSS_DCR_JMA_PREFECTURE_EN_BASE >= QZSS_DCR_JMA_PREFECTURE_EN_SIZE) return std::nullopt;
+    if (id < QZSS_DCR_JMA_PREFECTURE_EN_BASE || id >= QZSS_DCR_JMA_PREFECTURE_EN_BASE + QZSS_DCR_JMA_PREFECTURE_EN_SIZE) return std::nullopt;
     azarac_pgm_ptr p = AZARAC_PGM_PTR(QZSS_DCR_JMA_PREFECTURE_EN_TABLE) + static_cast<size_t>(id - 1u) * sizeof(QZSS_DCR_JMA_PREFECTURE_EN_Entry);
     uint16_t off = azarac_read_word(p, offsetof(QZSS_DCR_JMA_PREFECTURE_EN_Entry, offset));
     uint8_t pi = azarac_read_byte(p, offsetof(QZSS_DCR_JMA_PREFECTURE_EN_Entry, parent));
