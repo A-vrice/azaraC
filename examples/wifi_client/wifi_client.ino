@@ -126,6 +126,11 @@ bool sendJson(const azaraC::Message& msg) {
     if (wifiPrint.failed || !wifiClient.connected()) {
         wifiClient.stop();
         serverConnected = false;
+        // 失敗した行は再送せず、同じ受信ループ内の次の通報に備えて一度だけ接続し直す。
+        if (WiFi.status() == WL_CONNECTED) {
+            lastTcpAttempt = millis();
+            connectServer();
+        }
         return false;
     }
     return true;
@@ -212,7 +217,7 @@ void loop() {
             if (sendJson(msg)) {
                 Serial.println(F("[tcp] sent"));
             } else {
-                Serial.println(F("[tcp] send failed (not connected)"));
+                Serial.println(F("[tcp] send failed"));
             }
         }
     }

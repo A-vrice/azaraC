@@ -14,6 +14,7 @@ inline WiFiStub WiFi;
 class WiFiClient {
 public:
     bool open = false;
+    bool reachable = true;
     unsigned connections = 0;
     size_t budget = SIZE_MAX;
     std::string sent;
@@ -21,6 +22,7 @@ public:
     bool connected() const { return open; }
     bool connect(const char*, int) {
         ++connections;
+        if (!reachable) return false;
         open = true;
         sent.clear();
         return true;
