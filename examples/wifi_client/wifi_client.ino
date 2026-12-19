@@ -43,7 +43,10 @@ WiFiClient wifiClient;
 uint32_t lastReconnectAttempt = 0;
 uint32_t lastTcpAttempt = 0;
 const uint32_t RECONNECT_INTERVAL = 5000;
+// 9600 bps (8N1) では 100 ms で約 96 バイト到着する。DNS の待ち時間は別なので LAN 内の IP を推奨。
+const int32_t TCP_CONNECT_TIMEOUT_MS = 100;
 bool serverConnected = false;
+bool reconnectPending = false;
 
 static uint32_t cached_gnss_unix_time = 0;
 
@@ -81,7 +84,7 @@ bool connectServer() {
     Serial.print(F(":"));
     Serial.println(SERVER_PORT);
 
-    if (wifiClient.connect(SERVER_HOST, SERVER_PORT)) {
+    if (wifiClient.connect(SERVER_HOST, SERVER_PORT, TCP_CONNECT_TIMEOUT_MS)) {
         Serial.println(F("[tcp] connected"));
         serverConnected = true;
         return true;
@@ -126,11 +129,7 @@ bool sendJson(const azaraC::Message& msg) {
     if (wifiPrint.failed || !wifiClient.connected()) {
         wifiClient.stop();
         serverConnected = false;
-        // 失敗した行は再送せず、同じ受信ループ内の次の通報に備えて一度だけ接続し直す。
-        if (WiFi.status() == WL_CONNECTED) {
-            lastTcpAttempt = millis();
-            connectServer();
-        }
+        reconnectPending = true;
         return false;
     }
     return true;
@@ -199,7 +198,8 @@ void loop() {
         // サーバーは切断時のみ、Wi-Fi 接続済みのときだけ再接続を試みる
         if (!serverConnected) {
             uint32_t now = millis();
-            if (now - lastTcpAttempt > RECONNECT_INTERVAL) {
+            if (reconnectPending || now - lastTcpAttempt > RECONNECT_INTERVAL) {
+                reconnectPending = false;
                 lastTcpAttempt = now;
                 connectServer();
             }
@@ -218,6 +218,8 @@ void loop() {
                 Serial.println(F("[tcp] sent"));
             } else {
                 Serial.println(F("[tcp] send failed"));
+                // UART の次の通報を読む前に loop() 冒頭で一度だけ再接続を試みる。
+                if (reconnectPending) return;
             }
         }
     }

@@ -20,7 +20,7 @@ public:
     std::string sent;
 
     bool connected() const { return open; }
-    bool connect(const char*, int) {
+    bool connect(const char*, int, int32_t) {
         ++connections;
         if (!reachable) return false;
         open = true;
