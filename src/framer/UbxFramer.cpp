@@ -34,8 +34,8 @@ void UbxFramer::recoverSkipped(uint8_t b) {
                            (n <= 4 || p[4] == 40 || p[4] == 44);
         if (n > 5 && p[5] != 0) continue;
         if (!sfrbx && !(live && n == 6 && p[4] > 0 && p[4] <= kMaxSkipPayloadLen)) continue;
-        if (!live && ((n > 6 && p[6] != 5) || (n > 8 && p[8] > 1))) continue;
-        if (n > 10 && 8u + 4u * p[10] != p[4]) continue;
+        const bool nonTarget = (n > 6 && p[6] != 5) || (n > 8 && p[8] > 1);
+        if (!live && nonTarget) continue;
 
         // numWords まで揃う前に確定すると、偽の候補に続く本物の同期を読み飛ばす。
         if (sfrbx && n < 11) {
@@ -45,10 +45,16 @@ void UbxFramer::recoverSkipped(uint8_t b) {
             return;
         }
 
+        // 偽候補に次の同期が重なる場合は再走査を優先。他の対象外電文は通常と同じ短い方まで読み捨てる。
+        const uint16_t implied = n > 10 ? 8u + 4u * p[10] : p[4];
+        if (implied != p[4] && (!nonTarget || memchr(p + 6, 0xB5, n - 6))) continue;
+
         // コピー先は常に読み取り位置より前なので、同じバッファを使える。
         _class = p[2];
         _id = p[3];
-        _len = _limit = p[4];
+        _len = p[4];
+        _limit = static_cast<uint8_t>(_len < implied ? _len : implied);
+        _suspect = _len != implied;
         for (uint8_t j = 2; j < n; ++j) {
             _ck_a += p[j];
             _ck_b += _ck_a;

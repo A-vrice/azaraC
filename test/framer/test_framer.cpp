@@ -901,7 +901,7 @@ TEST_CASE("UBX: incomplete recovery prefixes do not consume the next L1S") {
     }
 }
 
-TEST_CASE("UBX: missing checksums before a valid non-target packet do not expose embedded L1S") {
+TEST_CASE("UBX: missing checksums before a non-target packet do not expose embedded L1S") {
     uint8_t bits[32] = {0x53, 0xAC};
     const auto good = makeUbxSfrbx(2, bits);
     auto gps = gpsSfrbx();
@@ -919,9 +919,18 @@ TEST_CASE("UBX: missing checksums before a valid non-target packet do not expose
         packet.insert(packet.end(), good.begin(), good.begin() + 16);
         packet.resize(6 + 16 + 2);
     }
-    SUBCASE("40-byte non-QZSS SFRBX with an L1S header") {
+    SUBCASE("40-byte non-target SFRBX with an L1S header") {
         packet = good;
-        packet[6] = 0;
+        SUBCASE("non-QZSS") { packet[6] = 0; }
+        SUBCASE("non-L1S signal") { packet[8] = 2; }
+        SUBCASE("false sync at the shortened boundary") {
+            packet[6] = 0;
+            packet[10] = 0;
+        }
+        SUBCASE("numWords exceeds LEN") {
+            packet[6] = 0;
+            packet[10] = 10;
+        }
         for (size_t i = 0; i < 16; ++i) packet[14 + i] = good[i];
     }
     setUbxChecksum(packet);
