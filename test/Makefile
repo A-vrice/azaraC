@@ -77,6 +77,7 @@ TEST_SRCS = \
 	json/test_json_utf8.cpp \
 	integration/test_decoder_dcx.cpp \
 	integration/test_parser.cpp \
+	integration/test_wifi_client.cpp \
 	integration/test_nankai.cpp \
 	integration/test_nankai_e2e.cpp \
 	integration/test_parser_clock.cpp \
@@ -163,6 +164,8 @@ $(TEST_BIN): $(OBJS)
 	$(CXX) $(CXXFLAGS) $(CXXFLAGS_EXTRA) $^ -o $@ $(LDFLAGS)
 
 # Pattern rules for test sources (サブディレクトリ対応)
+integration/test_wifi_client.o: override CXXFLAGS += -Istub_arduino
+
 %.o: %.cpp
 	$(CXX) $(CXXFLAGS) $(CXXFLAGS_EXTRA) -c $< -o $@
 

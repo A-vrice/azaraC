@@ -109,8 +109,7 @@ TEST_CASE("toJson(buffer): capacity boundaries match Print output and preserve g
     REQUIRE(full > 16);
     REQUIRE(full + 2 < sizeof(reference.bytes));
 
-    const size_t capacities[] = {0, 1, 2, 16, full, full + 1, full + 2};
-    for (size_t capacity : capacities) {
+    for (size_t capacity = 0; capacity <= full + 2; ++capacity) {
         CAPTURE(capacity);
         char guarded[4098];
         std::memset(guarded, 'X', sizeof(guarded));
@@ -133,6 +132,7 @@ TEST_CASE("toJson(buffer): capacity boundaries match Print output and preserve g
         CHECK(guarded[capacity + 1] == 'X');
     }
 
+    const size_t capacities[] = {0, 1, 2, 16, full, full + 1, full + 2};
     for (size_t capacity : capacities) {
         size_t required = 0;
         CHECK(toJson(msg, nullptr, capacity, &required) == 0);

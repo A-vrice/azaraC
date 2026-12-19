@@ -5,10 +5,8 @@
 #include "JsonWriter.h"
 #include "definition/_index.h"
 #if defined(__AVR__)
-#include "../internal/avr_std/cstring"
 #include "../internal/avr_std/optional"
 #else
-#include <cstring>
 #include <optional>
 #endif
 #if defined(__AVR__)
@@ -178,11 +176,8 @@ public:
         if (cap_ == 0 || !s) return size;
         const size_t room = (cap_ - 1) - used_;
         const size_t n = (size < room) ? size : room;
-        if (n) {
-            // n は room 以下に丸めてあり used_ + n <= cap_ - 1 が常に成り立つ。Codacy の memcpy 指摘はこの不変条件を読めないための誤検知
-            memcpy(buf_ + used_, s, n);  // nosemgrep
-            used_ += n;
-        }
+        // 終端の NUL 用に 1 バイト残し、実際に収まる分だけコピーする。
+        for (size_t i = 0; i < n; ++i) buf_[used_++] = static_cast<char>(s[i]);
         return size;
     }
 

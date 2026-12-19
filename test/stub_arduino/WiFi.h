@@ -1,0 +1,38 @@
+#pragma once
+#include <cstddef>
+#include <cstdint>
+#include <string>
+
+constexpr int WL_CONNECTED = 1;
+struct WiFiStub {
+    void begin(const char*, const char*) {}
+    int status() const { return WL_CONNECTED; }
+    const char* localIP() const { return "127.0.0.1"; }
+};
+inline WiFiStub WiFi;
+
+class WiFiClient {
+public:
+    bool open = false;
+    unsigned connections = 0;
+    size_t budget = SIZE_MAX;
+    std::string sent;
+
+    bool connected() const { return open; }
+    bool connect(const char*, int) {
+        ++connections;
+        open = true;
+        sent.clear();
+        return true;
+    }
+    void stop() { open = false; }
+    size_t write(uint8_t b) { return write(&b, 1); }
+    size_t write(const uint8_t* data, size_t size) {
+        if (!open) return 0;
+        const size_t n = size < budget ? size : budget;
+        sent.append(reinterpret_cast<const char*>(data), n);
+        // 一度だけ短い書き込みになってもソケットは接続中のままにする。
+        budget = n == size ? budget - n : SIZE_MAX;
+        return n;
+    }
+};
