@@ -156,5 +156,46 @@ TEST_CASE("WiFi: loop drains >256 B of UART input and queues reports while disco
     CHECK(sent0.find("\"intensity\":3") != std::string::npos);
     CHECK(sent1.find("\"intensity\":5") != std::string::npos);
 }
+
+TEST_CASE("WiFi: when TX queue is full, loop drops oldest report and keeps latest 4") {
+    auto report = [](uint8_t intensity) {
+        uint8_t bits[32] = {};
+        setBits(bits, 0, 8, 0x53);
+        setBits(bits, 8, 6, 43);
+        setBits(bits, 14, 3, 2);
+        setBits(bits, 17, 4, 3);
+        setBits(bits, 69, 3, intensity);
+        setBits(bits, 72, 6, 13);
+        setBits(bits, 214, 6, 1);
+        setBits(bits, 226, 24, crc24qRef(bits, 226));
+        return makeNmeaQzqsm(58, bits);
+    };
+
+    resetQueuesAndSerial();
+    parser.reset();
+    // 5 件連続で投入（intensity 1, 2, 3, 4, 5）。最古の 1 が捨てられ、2, 3, 4, 5 が残る。
+    std::string stream;
+    for (uint8_t intensity = 1; intensity <= 5; ++intensity) {
+        stream += report(intensity) + "\r\n";
+    }
+    Serial1.input = stream;
+    Serial1.pos = 0;
+    wifiClient = WiFiClient{};
+
+    loop();
+
+    CHECK(Serial1.available() == 0);
+    CHECK(g_freeQueue->count == 0);
+    REQUIRE(g_readyQueue->count == kTxQueueSize);
+    CHECK(Serial.str().find("[tcp] dropped oldest (TX queue full)") != std::string::npos);
+
+    for (uint8_t expected = 2; expected <= 5; ++expected) {
+        uint8_t idx = 255;
+        REQUIRE(xQueueReceive(g_readyQueue, &idx, 0) == pdTRUE);
+        const std::string json(g_txSlots[idx].buf, g_txSlots[idx].len);
+        const std::string needle = "\"intensity\":" + std::to_string(expected);
+        CHECK(json.find(needle) != std::string::npos);
+    }
+}
 #endif
 } // namespace wifi_example

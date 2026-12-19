@@ -74,7 +74,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ### Fixed
 
 - **UBXの末尾欠落**: GPS電文が途中で切れた場合、外側のチェックサム不一致時に限り、既存の44バイトのバッファ内から直後のQZSS L1S電文の受信を再開する。
-- **ArduinoマクロとWi-Fi送信例**: `azaraC.h` 取り込み前に未定義だった `abs` / `min` / `max` を未定義に戻す。`wifi_client` は部分書き込み後に接続を閉じ、Wi-Fi接続中なら次の `loop()` 冒頭で一度だけ再接続を試みる。失敗した行や切断中の通報は再送しない。
+- **ArduinoマクロとWi-Fi送信例**: `azaraC.h` 取り込み前に未定義だった `abs` / `min` / `max` を未定義に戻す。`wifi_client` は Wi-Fi/TCP 接続待ちで UART 受信を止めないよう FreeRTOS の `networkTask` へ分離し、`Serial1` 受信バッファを `begin()` 前に 2,048 B へ拡張した。TCP 接続タイムアウトは 3 秒とし、送信は静的確保の 4 スロット（各 8,192 B）をインデックスキューで受け渡す。短い書き込みは `writeAll` が継続送信し、送信失敗時は `stop()` して再接続へ戻す。切断中は最大 4 件を保持して再接続後に順次送信し、満杯時は最古の未送信通報を捨てて最新を残す（Wi-Fi 再接続は初回のみ `WiFi.begin()`、以降は `setAutoReconnect(true)` と `WiFi.reconnect()`）。
 - **`AZARAC_ENABLE_DEDUP=0` でも南海トラフが再放送中は1回しか通知されなかった問題**: 完成済み集約バッファへの重複ページが寿命を延ばしていたため、60秒以内の間隔で再放送が続く限り失効せず、dedupを切ったロガー・冗長系でも再通知されなかった。dedup無効時は完成済みバッファの寿命を重複ページで延ばさないようにし、完成から60秒超で失効して全ページの再集約で改めて通知されるようにした。未完成集約の寿命延長と、dedup有効時の挙動は変えていない。
 - **津波通知ラベルのガードと生成物の同期（2026-11-16）**: 津波の通知ラベルを `AZARAC_TSUNAMI_NOTIFICATION_LABELS` で制御するようにした。生成ガード（`gen_definitions.py`）と `AZARAC_FLASH_BUF_SIZE` の通常640 B（DCX/CAMF有効時は800 B）の分岐を同じマクロで駆動し、非AVR既定は `AZARAC_ENABLE_TSUNAMI`、AVRプリセット既定は0。表はEEW/震源と共有されるため、どちらかが有効なら0でもラベルは出る。`check_flash_buf.py` はこのマクロを擬似カテゴリとして扱い、AVRで有効化した場合の596 Bラベルも検証する。`keywords.txt` と `keywords_check.py` にも追加した（設定マクロ27）。
   津波通知の実アンカー（azarashiの `notifications_on_disaster_prevention_raw` = 122/123/124、warning 3、regions 600/610/760）とCAMF A7上限を `test_realdata_anchors.cpp` に追加し、生成ファイル `test_realdata_generated.cpp` の手書き不変条件を撤去した（再生成で消えるため）。
