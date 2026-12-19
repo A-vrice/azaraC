@@ -43,21 +43,21 @@ TEST_CASE("decodeRadiusCode: all 32 spec values") {
 }
 
 TEST_CASE("decodeAzimuth6: boundary and known values") {
-    // 単位は 100,000 分度（×100,000）
-    CHECK(decodeAzimuth6(0) == -9000000);
+    // 単位は microdegrees（×1,000,000）
+    CHECK(decodeAzimuth6(0) == -90000000);
     CHECK(decodeAzimuth6(32) == 0);
-    CHECK(decodeAzimuth6(63) == 8718750);
-    CHECK(decodeAzimuth6(16) == -4500000);
-    CHECK(decodeAzimuth6(48) == 4500000);
+    CHECK(decodeAzimuth6(63) == 87187500);
+    CHECK(decodeAzimuth6(16) == -45000000);
+    CHECK(decodeAzimuth6(48) == 45000000);
 }
 
 TEST_CASE("decodeAzimuth7: boundary and known values") {
-    // 単位は 100,000 分度（×100,000）
-    CHECK(decodeAzimuth7(0) == -9000000);
+    // 単位は microdegrees（×1,000,000）
+    CHECK(decodeAzimuth7(0) == -90000000);
     CHECK(decodeAzimuth7(64) == 0);
-    CHECK(decodeAzimuth7(127) == 8859375);
-    CHECK(decodeAzimuth7(32) == -4500000);
-    CHECK(decodeAzimuth7(96) == 4500000);
+    CHECK(decodeAzimuth7(127) == 88593750);
+    CHECK(decodeAzimuth7(32) == -45000000);
+    CHECK(decodeAzimuth7(96) == 45000000);
 }
 
 TEST_CASE("decodeLatitude17: boundary and known values") {

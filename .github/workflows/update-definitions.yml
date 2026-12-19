@@ -9,11 +9,19 @@ permissions:
   contents: read
 
 jobs:
-  update:
+  # 生成は read 権限のみで実行する。PyPI 由来の azarashi（信頼外コード）を
+  # import・実行するのはこのジョブだけ。ここでは C++ を書かず、azarashi が
+  # 出力へ入り込めるものを JSON の文字列と数値だけに限定する。
+  # ゲートはここでは回さない: 信頼外コードが作業ツリーのテストや Makefile を
+  # 書き換え得るため、合否は trusted な checkout を持つ validate ジョブで決める。
+  generate:
     runs-on: ubuntu-latest
     permissions:
-      contents: write
-      pull-requests: write
+      contents: read
+    outputs:
+      changed: ${{ steps.ver.outputs.changed }}
+      latest: ${{ steps.ver.outputs.latest }}
+      current: ${{ steps.ver.outputs.current }}
 
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
@@ -30,24 +38,92 @@ jobs:
             exit 1
           fi
           CURRENT=$(cat .azarashi-version 2>/dev/null | tr -d '\n' || echo "0.0.0")
-          echo "latest=$LATEST" >> $GITHUB_OUTPUT
-          echo "current=$CURRENT" >> $GITHUB_OUTPUT
+          echo "latest=$LATEST" >> "$GITHUB_OUTPUT"
+          echo "current=$CURRENT" >> "$GITHUB_OUTPUT"
           if [[ "$LATEST" != "$CURRENT" ]]; then
-            echo "changed=true" >> $GITHUB_OUTPUT
+            echo "changed=true" >> "$GITHUB_OUTPUT"
           else
-            echo "changed=false" >> $GITHUB_OUTPUT
+            echo "changed=false" >> "$GITHUB_OUTPUT"
           fi
 
       - name: Install azarashi
         if: steps.ver.outputs.changed == 'true'
         run: pip install "azarashi==${{ steps.ver.outputs.latest }}"
 
-      - name: Generate definition headers
+      - name: Extract definition data
         if: steps.ver.outputs.changed == 'true'
-        run: python scripts/gen/gen_definitions.py --out-dir src/definition
+        run: python scripts/gen/gen_definitions.py --dump-json definitions.json
+
+      - name: Show definition data summary
+        if: steps.ver.outputs.changed == 'true'
+        run: |
+          git diff --stat -- .azarashi-version
+          ls -l definitions.json
+
+      # 生成物はデータだけ（definitions.json と版マーカー）にする。C++ ヘッダは
+      # 信頼外コードを実行したこのジョブでは書かず、validate で描画する。
+      - name: Package generated definition data
+        if: steps.ver.outputs.changed == 'true'
+        run: tar czf definitions-data.tar.gz definitions.json .azarashi-version
+
+      - name: Upload generated definition data
+        if: steps.ver.outputs.changed == 'true'
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+        with:
+          name: generated-definition-data
+          path: definitions-data.tar.gz
+          retention-days: 1
+
+  # 検証は trusted な checkout で行う。generate の作業ツリーは信頼外コードが実行された
+  # 後なので、そこにあるテストや Makefile を使って合否を決めない。artifact の JSON は
+  # import がスキーマ検証し、そのデータだけを trusted な描画器へ渡してヘッダを生成する。
+  validate:
+    needs: generate
+    if: needs.generate.outputs.changed == 'true'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+
+      - name: Download generated definition data
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8
+        with:
+          name: generated-definition-data
+          path: ${{ runner.temp }}/generated-definition-data
+
+      - name: Import and validate definition JSON
+        env:
+          EXPECTED_VERSION: ${{ needs.generate.outputs.latest }}
+        run: |
+          python3 scripts/gen/import_definitions.py "$RUNNER_TEMP/generated-definition-data/definitions-data.tar.gz" \
+            --json-out "$RUNNER_TEMP/definitions.json"
+
+      - name: Render definition headers
+        run: python3 scripts/gen/gen_definitions.py --from-json "$RUNNER_TEMP/definitions.json" --out-dir src/definition
+
+      # 既定の GITHUB_TOKEN で作った PR は push では CI が起動せず、pull_request も
+      # 「承認待ち」で止まる（GitHub の仕様）。無人実行では誰も承認しないため、
+      # PR を作る前にここで落とす。トークン種別に依存しないのが利点。
+      # ラベル出力が変わる更新は互換性の判断が必要なので、このゲートで自動PRを止める。
+      - name: Install host + AVR toolchain
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y g++ make gcc-avr binutils-avr avr-libc cppcheck
+
+      - name: Gate - host unit tests
+        run: make -C test run
+
+      - name: Gate - definition label buffer sizes
+        run: make -C test bench
+
+      - name: Gate - static analysis (cppcheck + strict warnings)
+        run: make -C test check
 
       - name: Setup Arduino CLI
-        if: steps.ver.outputs.changed == 'true'
         uses: ./.github/actions/setup-arduino-cli
         with:
           additional_urls: >-
@@ -55,13 +131,11 @@ jobs:
             https://raw.githubusercontent.com/espressif/arduino-esp32/gh-pages/package_esp32_index.json
 
       - name: Install required cores
-        if: steps.ver.outputs.changed == 'true'
         run: |
-          arduino-cli core install rp2040:rp2040
-          arduino-cli core install esp32:esp32
+          arduino-cli core install rp2040:rp2040@6.4.0
+          arduino-cli core install esp32:esp32@3.3.13
 
       - name: Compile check
-        if: steps.ver.outputs.changed == 'true'
         run: |
           LIB_DIR=$(arduino-cli config get directories.user)/libraries
           mkdir -p "$LIB_DIR"
@@ -77,19 +151,66 @@ jobs:
               --build-property "compiler.cpp.extra_flags=-std=gnu++17"
           done
 
+      # 描画済みヘッダは trusted な validate ジョブの出力。全ゲートを通ったときだけ
+      # write 権限を持つ pr ジョブへ渡す。手書きヘッダは artifact に含めない。
+      - name: Package rendered definitions
+        run: tar czf rendered-definitions.tar.gz src/definition/*.h .azarashi-version
+
+      - name: Upload rendered definitions
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+        with:
+          name: rendered-definitions
+          path: rendered-definitions.tar.gz
+          retention-days: 1
+
+  # write 権限を持つのはこのジョブだけ。信頼外コード（azarashi）はもちろん、JSON の
+  # パースや C++ の描画もここでは実行しない。validate が描画したヘッダと版マーカーを、
+  # ファイル名だけ検証して取り込み、PR を作るだけにする。
+  pr:
+    needs: [generate, validate]
+    if: needs.generate.outputs.changed == 'true'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+      pull-requests: write
+
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+
+      - name: Download rendered definitions
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8
+        with:
+          name: rendered-definitions
+          path: ${{ runner.temp }}/rendered-definitions
+
+      - name: Import rendered definitions
+        env:
+          EXPECTED_VERSION: ${{ needs.generate.outputs.latest }}
+        run: |
+          python3 scripts/gen/import_definitions.py "$RUNNER_TEMP/rendered-definitions/rendered-definitions.tar.gz"
+
       - name: Create Pull Request
-        if: steps.ver.outputs.changed == 'true'
+        # 自動でフル CI も走らせたい場合は GitHub App トークン（contents: write / pull-requests: write）を
+        # `token:` に渡す。既定の GITHUB_TOKEN では push が CI を起動せず、pull_request も承認待ちになる。
+        # pull_request_target は使わない（フォーク由来コードに write トークン/シークレットを渡す pwn-request になる）。
         uses: peter-evans/create-pull-request@197560e40247a4a511e4a792e6dbcfbcabd37b03 # v8
         with:
-          title: "chore: update definitions (azarashi ${{ steps.ver.outputs.latest }})"
-          branch: "auto/azarashi-${{ steps.ver.outputs.latest }}"
-          commit-message: "auto-gen: definitions from azarashi ${{ steps.ver.outputs.latest }}"
+          add-paths: |
+            .azarashi-version
+            src/definition/*.h
+          title: "chore: update definitions (azarashi ${{ needs.generate.outputs.latest }})"
+          branch: "auto/azarashi-${{ needs.generate.outputs.latest }}"
+          commit-message: "auto-gen: definitions from azarashi ${{ needs.generate.outputs.latest }}"
           body: |
             ## Auto-generated definition update
 
             | | |
             |---|---|
-            | Previous | `${{ steps.ver.outputs.current }}` |
-            | New | `${{ steps.ver.outputs.latest }}` |
+            | Previous | `${{ needs.generate.outputs.current }}` |
+            | New | `${{ needs.generate.outputs.latest }}` |
+
+            The read-only `generate` job exported only JSON data. The read-only `validate` job schema-validated that JSON, rendered these headers with the trusted generator, and passed host tests (`make -C test run`), the AVR label-size gate (`make -C test bench`), and static analysis (`make -C test check`: cppcheck + `-Werror`) before uploading them. This `pr` job imports only the rendered headers and version marker, then opens the PR.
 
             Changes are in `src/definition/` (generated tables only; the two hand-written headers are listed in the generator's extra_headers and are not touched). Do not edit the generated files manually.

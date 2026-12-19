@@ -4,6 +4,7 @@
 #include "../src/azaraC.h"
 #include "../src/internal/PrintShim.h"
 #include "../test_helpers.h"
+#include "JsonCheck.h"
 #include "doctest.h"
 #include <cstring>
 #include <string>
@@ -172,6 +173,11 @@ TEST_CASE("JSON DCX B4: detailed info fields") {
     CHECK(has(s, "\"d4_vector_length\":9,\"d4_vector_length_label\":\"30\""));
     // キーは D 番号の昇順（d3/d4 が d1/d2 より前に出る退行を防ぐ）
     CHECK(s.find("\"d1_magnitude\"") < s.find("\"d3_azimuth\""));
+    // has() は部分一致なので、4 フィールドを並べたときのカンマ（先頭・二重）を検査できない。
+    JsonCheck jc(s);
+    const bool wellformed = jc.run();
+    if (!wellformed) MESSAGE("JSON malformed: ", jc.error(), " json=", s.substr(0, 400));
+    CHECK(wellformed);
 }
 
 // B4 メッセージ（ハザードコード + A18 ビットフィールド）を JSON で。
@@ -271,7 +277,7 @@ TEST_CASE("JSON DCX main ellipse fields") {
     mt44->mt44_decoded.main_ellipse.lon_microdeg = 139600000;  // 139.6°
     mt44->mt44_decoded.main_ellipse.semi_major_m = 100000;  // 100 km
     mt44->mt44_decoded.main_ellipse.semi_minor_m = 50000;   // 50 km
-    mt44->mt44_decoded.main_ellipse.azimuth_decideg = 4500000;    // 45°
+    mt44->mt44_decoded.main_ellipse.azimuth_microdeg = 45000000;    // 45°
 
     StringPrint sp;
     internal::JsonSerializer::serialize(m, sp);
@@ -304,7 +310,7 @@ TEST_CASE("JSON DCX additional area fields") {
     mt44->mt44_decoded.additional_area.ellipse.lon_microdeg = 140000000; // 140.0°
     mt44->mt44_decoded.additional_area.ellipse.semi_major_m = 10933;     // 10.933 km
     mt44->mt44_decoded.additional_area.ellipse.semi_minor_m = 5979;      // 5.979 km
-    mt44->mt44_decoded.additional_area.ellipse.azimuth_decideg = 4500000;
+    mt44->mt44_decoded.additional_area.ellipse.azimuth_microdeg = 45000000;
 
     StringPrint sp;
     internal::JsonSerializer::serialize(m, sp);
@@ -348,8 +354,12 @@ TEST_CASE("JSON DCX EX1 city codes with labels") {
     internal::JsonSerializer::serialize(m, sp);
     const auto& s = sp.str();
 
+#if (AZARAC_LANG_JA) || (AZARAC_LANG_EN)
     CHECK(has(s, "\"cities\":[{\"code\":1101,\"label\":\""));
     CHECK(s.find("\"cities\":[{\"code\":1101,\"label\":null}]") == std::string::npos);
+#else
+    CHECK(hasField(s, "\"cities\":[{\"code\":1101,\"label\":null}]"));
+#endif
     CHECK(s.find("city_codes") == std::string::npos);
     CHECK(s.find("city_labels") == std::string::npos);
     // array の閉じ括弧の後にカンマ、その後に ex_vn（無いと不正 JSON）
@@ -396,7 +406,37 @@ TEST_CASE("JSON DCX EX1 city codes multiple entries") {
         const auto p = s.find("\"cities\":[");
         const auto q = s.find(']', p + 10);
         const auto arr = s.substr(p, q - p + 1);
+#if (AZARAC_LANG_JA) || (AZARAC_LANG_EN)
         CHECK(arr.find("null") == std::string::npos);
+#else
+        // 3 件すべてがラベルなし（キーは存在し null）であること。
+        CHECK(arr.find("\"label\":\"") == std::string::npos);
+        size_t null_count = 0;
+        for (size_t at = arr.find("\"label\":null"); at != std::string::npos;
+             at = arr.find("\"label\":null", at + 1)) {
+            ++null_count;
+        }
+        CHECK(null_count == 3);
+#endif
     }
+}
+
+// MT=44 なのに Mt44Data を持たない Message（外部で組み立てたもの、あるいは将来のビルド構成）を
+// 直列化したときの診断。受信経路では起きないが、公開 API としては落ちずに note を返す必要がある。
+TEST_CASE("JSON DCX: MT=44 with no payload emits invalid_mt44") {
+    Message m{};
+    m.svid = 193;
+    m.msg_type = 44;
+    m.crc24 = 0x123456;
+    m.valid = true;
+    REQUIRE(m.getMt44() == nullptr);
+
+    StringPrint sp;
+    internal::JsonSerializer::serialize(m, sp);
+    const std::string& s = sp.str();
+
+    CHECK(hasField(s, "\"msg_type\":44"));
+    CHECK(hasField(s, "\"note\":\"invalid_mt44\""));
+    CHECK(s.find("\"data\"") == std::string::npos);
 }
 #endif
