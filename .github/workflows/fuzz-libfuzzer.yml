@@ -34,7 +34,7 @@ jobs:
 
       - name: Crash reproduction hint
         if: failure()
-        run: echo "::warning::Crash found - download the libfuzzer-crashes artifact, reproduce with ./fuzz_libfuzzer <file>, then commit the input to test/fuzz/corpus/ as a regression seed."
+        run: echo "::warning::Crash found - download the libfuzzer-crashes artifact, rebuild with make -C test fuzz_libfuzzer, reproduce with ./test/fuzz_libfuzzer <file>, then commit the input to test/fuzz/corpus/ as a regression seed."
 
       - name: Upload crash artifacts
         if: failure()
