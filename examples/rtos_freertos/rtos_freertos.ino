@@ -38,7 +38,7 @@ static constexpr uint32_t kOutputTaskStackSize = 4096;
 static constexpr UBaseType_t kRxTaskPriority = 2;
 static constexpr UBaseType_t kOutputTaskPriority = 1;
 
-// ピン定義 (ボード別)。C3 DevKitM-1 は GPIO4/5（20/21 は UART0）、C6 は GPIO4/5（16/17 は UART0）、classic ESP32 は GPIO16/17（UART2 既定）。
+// ピン定義 (ボード別)。C3 DevKitM-1 は GPIO4/5（20/21 は UART0）、C6 は GPIO4/5（16/17 は UART0）、classic ESP32 は GPIO16/17（Serial1 に明示割当。UART2 の既定ピンと同じ）。
 // S3 など他の ESP32 系はボードの配線に合わせて変更する。
 #if defined(ARDUINO_ESP32C3_DEV) || defined(CONFIG_IDF_TARGET_ESP32C3)
 #define RX_PIN 4

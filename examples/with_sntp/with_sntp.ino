@@ -35,7 +35,7 @@ void setup() {
     for (int i = 0; i < 30 && WiFi.status() != WL_CONNECTED; ++i) { delay(500); Serial.print('.'); }
     Serial.println(WiFi.status() == WL_CONNECTED ? F(" OK") : F(" FAILED (continue without Wi-Fi)"));
 
-    // SNTP (pool.ntp.org, JST+9)。最大 30 秒で打ち切り、未同期なら report_unix=0 で受信開始。
+    // SNTP (pool.ntp.org, JST+9)。最大 30 秒で打ち切り、未同期なら 2000 年以前の時刻を report_unix として受信開始。
     // 同期が完了すれば loop 内の time() が有効値を返し、以降の電文で年が解決する。
     configTime(9 * 3600, 0, "pool.ntp.org", "time.cloudflare.com");
     Serial.print(F("[sntp] syncing"));
