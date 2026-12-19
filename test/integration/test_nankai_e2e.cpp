@@ -3,6 +3,7 @@
 #include <string>
 #include "doctest.h"
 #include "../src/internal/NankaiPageBuffer.h"
+#include "../src/internal/TimeFields.h"
 #include "../src/Parser.h"
 #include "../test_helpers.h"
 #include "ParserTestHook.h"
@@ -32,6 +33,12 @@ bool feedAll(azaraC::Parser& parser, azaraC::Message& msg, const std::string& nm
     }
     return false;
 }
+
+#if defined(AZARAC_TESTING) && AZARAC_TESTING && AZARAC_NANKAI_BUFFERS >= 2 && AZARAC_ENABLE_DEDUP
+uint64_t fixedNankaiMillis() {
+    return 100000;
+}
+#endif
 
 } // namespace
 
@@ -604,6 +611,55 @@ TEST_CASE("Nankai E2E: bulk feed handles a same-length different re-aggregate") 
     REQUIRE(nankai->is_aggregated);
     CHECK(std::string(nankai->aggregated_text_ptr, nankai->aggregated_len) == "A1X2");
 #endif
+}
+#endif
+
+#if defined(AZARAC_TESTING) && AZARAC_TESTING && AZARAC_NANKAI_BUFFERS >= 2 && AZARAC_ENABLE_DEDUP
+// 複数バッファ構成でも、アドレスと本文長が元の出力と同じ同スロット再集約を世代で検出する。
+TEST_CASE("Nankai E2E: bulk feed checks generations for same-slot re-aggregation") {
+    azaraC::internal::TestMillisScope millis_scope(&fixedNankaiMillis);
+    azaraC::Parser parser;
+    azaraC::Message msg;
+    uint8_t bits[32];
+
+    auto nmeaPage = [&](uint8_t page, uint8_t total, uint8_t info_code,
+                        const uint8_t* text, uint8_t text_len, uint8_t minute) {
+        buildNankaiPage(page, total, info_code, text, text_len, bits,
+                        6, 15, 12, minute, 0, 2);
+        return makeNmeaQzqsm(58, bits);
+    };
+
+    const uint8_t a1[] = {'A', '1'};
+    const uint8_t a2[] = {'A', '2'};
+    const uint8_t x2[] = {'X', '2'};
+    const uint8_t c1[] = {'C', '1'};
+
+    // A を先頭スロットに置き、残りを未完成の事象で埋める。
+    CHECK_FALSE(feedAll(parser, msg, nmeaPage(1, 2, 5, a1, sizeof(a1), 31)));
+    for (uint8_t i = 0; i + 1 < azaraC::internal::NankaiPageBufferManager::MAX_BUFFERS; ++i) {
+        const uint8_t filler[] = {static_cast<uint8_t>('F'), static_cast<uint8_t>('0' + i)};
+        CHECK_FALSE(feedAll(parser, msg, nmeaPage(1, 2, static_cast<uint8_t>(8 + (i % 8)), filler,
+                                                   sizeof(filler), static_cast<uint8_t>(40 + (i / 8)))));
+    }
+
+    // A の完成出力を借用した後、C が完成済みの A を追い出す。同じ一括入力内で A を再送すると、
+    // 同時刻では先頭の未完成スロットが追い出し先なので C のいた元 A のスロットへ入る。
+    // X2 で再完成した本文はアドレスも長さも元の出力と同じだが、バッファ世代は進んでいる。
+    std::string bulk = nmeaPage(2, 2, 5, a2, sizeof(a2), 31);
+    bulk += nmeaPage(1, 2, 6, c1, sizeof(c1), 32);
+    bulk += nmeaPage(1, 2, 5, a1, sizeof(a1), 31);
+    bulk += nmeaPage(2, 2, 5, x2, sizeof(x2), 31);
+
+    CHECK_FALSE(parser.feed(reinterpret_cast<const uint8_t*>(bulk.data()), bulk.size(), msg, 0));
+    CHECK_FALSE(msg.valid);
+
+    // 返せなかった通知は dedup 履歴から外れるので、元の本文の全ページ再送で通知できる。
+    CHECK_FALSE(feedAll(parser, msg, nmeaPage(1, 2, 5, a1, sizeof(a1), 31)));
+    REQUIRE(feedAll(parser, msg, nmeaPage(2, 2, 5, a2, sizeof(a2), 31)));
+    const azaraC::NankaiData* nankai = msg.getMt43()->getNankai();
+    REQUIRE(nankai != nullptr);
+    REQUIRE(nankai->is_aggregated);
+    CHECK(std::string(nankai->aggregated_text_ptr, nankai->aggregated_len) == "A1A2");
 }
 #endif
 
