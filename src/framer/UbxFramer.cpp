@@ -27,18 +27,18 @@ void UbxFramer::recoverSkipped(uint8_t b) {
         const uint8_t* p = _buf + i;
         const uint8_t n = end - i;
         if (p[0] != 0xB5 || (n > 1 && p[1] != 0x62)) continue;
-        // 復旧中に届いた新しい対象外 UBX も、通常どおり中身を読み捨てる。
-        const bool skip = extending && i == 0 && n == 6 && p[5] == 0 &&
-                          p[4] > sizeof(_buf) && p[4] <= kMaxSkipPayloadLen;
-        if (!skip) {
-            if ((n > 2 && p[2] != 0x02) || (n > 3 && p[3] != 0x13) ||
-                (n > 4 && p[4] != 40 && p[4] != 44) || (n > 5 && p[5] != 0) ||
-                (n > 6 && p[6] != 5) || (n > 8 && p[8] > 1) ||
-                (n > 10 && 8u + 4u * p[10] != p[4])) continue;
-        }
+        // 破損パケット内は L1S のみを探す。新たに受信した UBX は対象外でも
+        // 通常どおり長さを尊重し、ペイロード内の偽同期を拾わない。
+        const bool live = extending && i == 0;
+        const bool sfrbx = (n <= 2 || p[2] == 0x02) && (n <= 3 || p[3] == 0x13) &&
+                           (n <= 4 || p[4] == 40 || p[4] == 44);
+        if (n > 5 && p[5] != 0) continue;
+        if (!sfrbx && !(live && n == 6 && p[4] > 0 && p[4] <= kMaxSkipPayloadLen)) continue;
+        if (!live && ((n > 6 && p[6] != 5) || (n > 8 && p[8] > 1))) continue;
+        if (n > 10 && 8u + 4u * p[10] != p[4]) continue;
 
         // numWords まで揃う前に確定すると、偽の候補に続く本物の同期を読み飛ばす。
-        if (!skip && n < 11) {
+        if (sfrbx && n < 11) {
             for (uint8_t j = 0; j < n; ++j) _buf[j] = p[j];
             _pos = n;
             _st = St::RECOVER_PREFIX;
@@ -54,7 +54,7 @@ void UbxFramer::recoverSkipped(uint8_t b) {
             _ck_b += _ck_a;
             if (j >= 6) _buf[_pos++] = p[j];
         }
-        _st = skip ? St::SKIP_PAYLOAD : St::PAYLOAD;
+        _st = _len > sizeof(_buf) ? St::SKIP_PAYLOAD : St::PAYLOAD;
         return;
     }
 }

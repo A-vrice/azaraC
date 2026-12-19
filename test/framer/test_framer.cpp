@@ -886,6 +886,7 @@ TEST_CASE("UBX: incomplete recovery prefixes do not consume the next L1S") {
         // 偽の先頭候補の末尾が外側の CK_A に重なる。
         for (size_t i = 0; i < prefix; ++i) gps[55 - prefix + i] = good[i];
         setUbxChecksum(gps);
+        // CK_A の偶然の一致だけはペイロードを 1 増やして避け、必ず CK_A で復旧に入る。
         if (gps[54] == good[prefix - 1]) ++gps[11];
         gps[54] = good[prefix - 1];
         gps.pop_back();
@@ -896,27 +897,43 @@ TEST_CASE("UBX: incomplete recovery prefixes do not consume the next L1S") {
             CHECK(framer.feed(good[i], out) == (i + 1 == good.size()));
         }
         CHECK(out.svid == 184);
+        CHECK(std::memcmp(out.bits, bits, sizeof(bits)) == 0);
     }
 }
 
-TEST_CASE("UBX: missing checksums before a valid GPS do not expose embedded L1S") {
+TEST_CASE("UBX: missing checksums before a valid non-target packet do not expose embedded L1S") {
     uint8_t bits[32] = {0x53, 0xAC};
     const auto good = makeUbxSfrbx(2, bits);
     auto gps = gpsSfrbx();
-    gps.resize(6 + 64 + 2);
-    gps[4] = 64;
-    gps[10] = 14;
-    for (size_t i = 0; i < good.size(); ++i) gps[14 + i] = good[i];
-    setUbxChecksum(gps);
-    auto truncated = gpsSfrbx();
-    truncated.resize(6 + 48);
+    gps.resize(6 + 48);
+    std::vector<uint8_t> packet;
+    SUBCASE("64-byte GPS with a complete L1S") {
+        packet = gpsSfrbx();
+        packet.resize(6 + 64 + 2);
+        packet[4] = 64;
+        packet[10] = 14;
+        for (size_t i = 0; i < good.size(); ++i) packet[14 + i] = good[i];
+    }
+    SUBCASE("16-byte UBX with an L1S header") {
+        packet = {0xB5, 0x62, 1, 3, 16, 0};
+        packet.insert(packet.end(), good.begin(), good.begin() + 16);
+        packet.resize(6 + 16 + 2);
+    }
+    SUBCASE("40-byte non-QZSS SFRBX with an L1S header") {
+        packet = good;
+        packet[6] = 0;
+        for (size_t i = 0; i < 16; ++i) packet[14 + i] = good[i];
+    }
+    setUbxChecksum(packet);
     UbxFramer framer;
     Frame out{};
-    for (auto b : truncated) CHECK_FALSE(framer.feed(b, out));
     for (auto b : gps) CHECK_FALSE(framer.feed(b, out));
+    for (auto b : packet) CHECK_FALSE(framer.feed(b, out));
     for (size_t i = 0; i < good.size(); ++i) {
         CHECK(framer.feed(good[i], out) == (i + 1 == good.size()));
     }
+    CHECK(out.svid == 184);
+    CHECK(std::memcmp(out.bits, bits, sizeof(bits)) == 0);
 }
 
 TEST_CASE("UBX: valid skipped packets ignore embedded L1S prefixes and complete packets") {
