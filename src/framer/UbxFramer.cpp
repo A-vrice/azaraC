@@ -18,42 +18,56 @@ void UbxFramer::reset() {
 // 外側のチェックサムが壊れたときだけ、読み捨てた末尾から L1S の先頭候補を復元する。
 // 最短の L1S は 48 B なので、保持した 44 B だけで 1 電文が完成することはない。
 void UbxFramer::recoverSkipped(uint8_t b) {
-    uint8_t end = sizeof(_buf) - 2;
+    const bool extending = _st == St::RECOVER_PREFIX;
+    uint8_t end = extending ? _pos : sizeof(_buf) - 2;
     if (_st == St::CK_B) _buf[end++] = _ck_a;
     _buf[end++] = b;
     UbxFramer::reset();
     for (uint8_t i = 0; i < end; ++i) {
         const uint8_t* p = _buf + i;
         const uint8_t n = end - i;
-        if (p[0] != 0xB5 || (n > 1 && p[1] != 0x62) ||
-            (n > 2 && p[2] != 0x02) || (n > 3 && p[3] != 0x13) ||
-            (n > 4 && p[4] != 40 && p[4] != 44) || (n > 5 && p[5] != 0) ||
-            (n > 6 && p[6] != 5) || (n > 8 && p[8] > 1) ||
-            (n > 10 && 8u + 4u * p[10] != p[4])) continue;
+        if (p[0] != 0xB5 || (n > 1 && p[1] != 0x62)) continue;
+        // 復旧中に届いた新しい対象外 UBX も、通常どおり中身を読み捨てる。
+        const bool skip = extending && i == 0 && n == 6 && p[5] == 0 &&
+                          p[4] > sizeof(_buf) && p[4] <= kMaxSkipPayloadLen;
+        if (!skip) {
+            if ((n > 2 && p[2] != 0x02) || (n > 3 && p[3] != 0x13) ||
+                (n > 4 && p[4] != 40 && p[4] != 44) || (n > 5 && p[5] != 0) ||
+                (n > 6 && p[6] != 5) || (n > 8 && p[8] > 1) ||
+                (n > 10 && 8u + 4u * p[10] != p[4])) continue;
+        }
+
+        // numWords まで揃う前に確定すると、偽の候補に続く本物の同期を読み飛ばす。
+        if (!skip && n < 11) {
+            for (uint8_t j = 0; j < n; ++j) _buf[j] = p[j];
+            _pos = n;
+            _st = St::RECOVER_PREFIX;
+            return;
+        }
 
         // コピー先は常に読み取り位置より前なので、同じバッファを使える。
-        _class = 0x02;
-        _id = 0x13;
-        if (n > 4) _len = _limit = p[4];
+        _class = p[2];
+        _id = p[3];
+        _len = _limit = p[4];
         for (uint8_t j = 2; j < n; ++j) {
             _ck_a += p[j];
             _ck_b += _ck_a;
             if (j >= 6) _buf[_pos++] = p[j];
         }
-        switch (n) {
-        case 1: _st = St::SYNC2; break;
-        case 2: _st = St::CLASS; break;
-        case 3: _st = St::ID; break;
-        case 4: _st = St::LEN_L; break;
-        case 5: _st = St::LEN_H; break;
-        default: _st = St::PAYLOAD; break;
-        }
+        _st = skip ? St::SKIP_PAYLOAD : St::PAYLOAD;
         return;
     }
 }
 
 bool UbxFramer::feed(uint8_t b, Frame& out) {
     switch (_st) {
+    case St::RECOVER_PREFIX:
+        if (_pos >= 2 && _pos < 5 && b != 0xB5) {
+            _buf[_pos++] = b;
+            break;
+        }
+        recoverSkipped(b);
+        break;
     case St::SYNC1:
         if (b == 0xB5) _st = St::SYNC2;
         break;
