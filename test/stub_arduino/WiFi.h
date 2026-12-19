@@ -14,15 +14,15 @@ inline WiFiStub WiFi;
 class WiFiClient {
 public:
     bool open = false;
-    bool reachable = true;
+    int32_t connectDelayMs = 0;
     unsigned connections = 0;
     size_t budget = SIZE_MAX;
     std::string sent;
 
     bool connected() const { return open; }
-    bool connect(const char*, int, int32_t) {
+    bool connect(const char*, int, int32_t timeoutMs) {
         ++connections;
-        if (!reachable) return false;
+        if (connectDelayMs > timeoutMs) return false;
         open = true;
         sent.clear();
         return true;

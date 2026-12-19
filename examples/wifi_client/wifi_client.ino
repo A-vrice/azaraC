@@ -43,8 +43,9 @@ WiFiClient wifiClient;
 uint32_t lastReconnectAttempt = 0;
 uint32_t lastTcpAttempt = 0;
 const uint32_t RECONNECT_INTERVAL = 5000;
-// 9600 bps (8N1) では 100 ms で約 96 バイト到着する。DNS の待ち時間は別なので LAN 内の IP を推奨。
-const int32_t TCP_CONNECT_TIMEOUT_MS = 100;
+const int32_t TCP_CONNECT_TIMEOUT_MS = 3000;
+// 部分送信直後の一度だけ待ち時間を短くする。9600 bps (8N1) で約 96 バイト分。DNS 待ちは別。
+const int32_t TCP_FAST_RETRY_MS = 100;
 bool serverConnected = false;
 bool reconnectPending = false;
 
@@ -84,7 +85,8 @@ bool connectServer() {
     Serial.print(F(":"));
     Serial.println(SERVER_PORT);
 
-    if (wifiClient.connect(SERVER_HOST, SERVER_PORT, TCP_CONNECT_TIMEOUT_MS)) {
+    const int32_t timeoutMs = reconnectPending ? TCP_FAST_RETRY_MS : TCP_CONNECT_TIMEOUT_MS;
+    if (wifiClient.connect(SERVER_HOST, SERVER_PORT, timeoutMs)) {
         Serial.println(F("[tcp] connected"));
         serverConnected = true;
         return true;
@@ -199,9 +201,9 @@ void loop() {
         if (!serverConnected) {
             uint32_t now = millis();
             if (reconnectPending || now - lastTcpAttempt > RECONNECT_INTERVAL) {
-                reconnectPending = false;
                 lastTcpAttempt = now;
                 connectServer();
+                reconnectPending = false;
             }
         }
     }

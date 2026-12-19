@@ -48,10 +48,10 @@ TEST_CASE("WiFi: short writes schedule a reconnect before the next message") {
     }
 }
 
-TEST_CASE("WiFi: failed reconnect waits for the retry interval") {
+TEST_CASE("WiFi: a slow server accepts initial and scheduled connections after a fast retry times out") {
     wifiClient = WiFiClient{};
+    wifiClient.connectDelayMs = 250;
     REQUIRE(connectServer());
-    wifiClient.reachable = false;
     wifiClient.budget = 4;
     now = RECONNECT_INTERVAL + 1;
     CHECK_FALSE(sendJson(msg));
@@ -62,7 +62,6 @@ TEST_CASE("WiFi: failed reconnect waits for the retry interval") {
     loop();
     CHECK(wifiClient.connections == 2);
     CHECK_FALSE(sendJson(msg));
-    wifiClient.reachable = true;
     loop();
     CHECK(wifiClient.connections == 2);
     now += RECONNECT_INTERVAL + 1;
