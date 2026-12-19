@@ -15,6 +15,43 @@ void UbxFramer::reset() {
     _ck_a = _ck_b = 0;
 }
 
+// 外側のチェックサムが壊れたときだけ、読み捨てた末尾から L1S の先頭候補を復元する。
+// 最短の L1S は 48 B なので、保持した 44 B だけで 1 電文が完成することはない。
+void UbxFramer::recoverSkipped(uint8_t b) {
+    uint8_t end = sizeof(_buf) - 2;
+    if (_st == St::CK_B) _buf[end++] = _ck_a;
+    _buf[end++] = b;
+    UbxFramer::reset();
+    for (uint8_t i = 0; i < end; ++i) {
+        const uint8_t* p = _buf + i;
+        const uint8_t n = end - i;
+        if (p[0] != 0xB5 || (n > 1 && p[1] != 0x62) ||
+            (n > 2 && p[2] != 0x02) || (n > 3 && p[3] != 0x13) ||
+            (n > 4 && p[4] != 40 && p[4] != 44) || (n > 5 && p[5] != 0) ||
+            (n > 6 && p[6] != 5) || (n > 8 && p[8] > 1) ||
+            (n > 10 && 8u + 4u * p[10] != p[4])) continue;
+
+        // コピー先は常に読み取り位置より前なので、同じバッファを使える。
+        _class = 0x02;
+        _id = 0x13;
+        if (n > 4) _len = _limit = p[4];
+        for (uint8_t j = 2; j < n; ++j) {
+            _ck_a += p[j];
+            _ck_b += _ck_a;
+            if (j >= 6) _buf[_pos++] = p[j];
+        }
+        switch (n) {
+        case 1: _st = St::SYNC2; break;
+        case 2: _st = St::CLASS; break;
+        case 3: _st = St::ID; break;
+        case 4: _st = St::LEN_L; break;
+        case 5: _st = St::LEN_H; break;
+        default: _st = St::PAYLOAD; break;
+        }
+        return;
+    }
+}
+
 bool UbxFramer::feed(uint8_t b, Frame& out) {
     switch (_st) {
     case St::SYNC1:
@@ -53,8 +90,7 @@ bool UbxFramer::feed(uint8_t b, Frame& out) {
         } else if (_len > sizeof(_buf) && _len <= kMaxSkipPayloadLen) {
             _limit = (uint8_t)_len;
             _suspect = false;
-            // 45..64 B の対象外 UBX（GPS 10-word SFRBX = 48 B 等）は _buf に書かずに読み捨て、
-            // ペイロード内の 0xB5 0x62 で誤同期して直後の L1S フレームを壊さないようにする。
+            // 45..64 B の対象外 UBX はペイロード内の 0xB5 0x62 に誤同期しないように読み捨てる。
             _st = St::SKIP_PAYLOAD;
         } else {
             _st = (b == 0xB5) ? St::SYNC2 : St::SYNC1;
@@ -74,7 +110,10 @@ bool UbxFramer::feed(uint8_t b, Frame& out) {
         _ck_a += b; _ck_b += _ck_a;
         if (_pos >= _limit) _st = St::CK_A;
         break;
-    case St::SKIP_PAYLOAD:
+    case St::SKIP_PAYLOAD: {
+        // 未使用の復号バッファに末尾 42 B を残し、最後の 2 B はチェックサム用に空ける。
+        const uint8_t remaining = _len - _pos;
+        if (remaining <= sizeof(_buf) - 2) _buf[sizeof(_buf) - 2 - remaining] = b;
         if (_class == 0x02 && _id == 0x13 && _pos == 4 &&
             _len != 8u + static_cast<uint16_t>(b) * 4u) {
             uint16_t implied = 8u + static_cast<uint16_t>(b) * 4u;
@@ -85,11 +124,24 @@ bool UbxFramer::feed(uint8_t b, Frame& out) {
         _ck_a += b; _ck_b += _ck_a;
         if (_pos >= _limit) _st = St::CK_A;
         break;
+    }
     case St::CK_A:
-        if (b != _ck_a) { bool sync = (b == 0xB5) && !_suspect; reset(); if (sync) _st = St::SYNC2; return false; }
+        if (b != _ck_a) {
+            if (_len > sizeof(_buf) && !_suspect) {
+                recoverSkipped(b);
+            } else {
+                reset();
+                if (b == 0xB5 && !_suspect) _st = St::SYNC2;
+            }
+            return false;
+        }
         _st = St::CK_B;
         break;
     case St::CK_B:
+        if (b != _ck_b && _len > sizeof(_buf) && !_suspect) {
+            recoverSkipped(b);
+            return false;
+        }
         _st = St::SYNC1;
         // 正常な境界候補では b を次フレームの同期候補に残す。
         // 長さ不整合を検出済みのフレームでは b 自体がペイロード内のバイトなので同期候補にしない。

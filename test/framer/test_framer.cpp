@@ -679,6 +679,22 @@ TEST_CASE("UBX: SFRBX sv56 pattern1 - Marine (round-trip with NMEA)") {
         0x73, 0x18, 0x10, 0xB2, 0x62, 0x2F
     };
 
+    SUBCASE("Parser receives the marine warning after 36 of 48 GPS payload bytes") {
+        std::vector<uint8_t> gps = {0xB5, 0x62, 2, 0x13, 48, 0, 0, 3, 0, 0, 10, 0, 2, 0};
+        gps.resize(6 + 36);
+        Parser parser;
+        Message warning{};
+        for (auto b : gps) CHECK_FALSE(parser.feed(b, warning));
+        for (size_t i = 0; i < ubx_data.size(); ++i) {
+            REQUIRE(parser.feed(ubx_data[i], warning) == (i + 1 == ubx_data.size()));
+        }
+        REQUIRE(warning.valid);
+        CHECK(warning.svid == 184);
+        CHECK(warning.msg_type == 43);
+        REQUIRE(warning.getMt43() != nullptr);
+        CHECK(warning.getMt43()->disaster_category == 14);
+    }
+
     UbxFramer framer;
     Frame frame{};
     bool found = false;
@@ -800,6 +816,92 @@ TEST_CASE("UBX: 48-byte non-L1S packet containing 0xB5 0x62 does not break follo
     CHECK(out.svid == 184);
     CHECK(out.bits[0] == 0x53);
     CHECK(out.bits[1] == 0xAC);
+}
+
+namespace {
+void setUbxChecksum(std::vector<uint8_t>& packet) {
+    uint8_t a = 0, b = 0;
+    for (size_t i = 2; i < packet.size() - 2; ++i) {
+        a += packet[i];
+        b += a;
+    }
+    packet[packet.size() - 2] = a;
+    packet.back() = b;
+}
+
+std::vector<uint8_t> gpsSfrbx() {
+    std::vector<uint8_t> packet = {0xB5, 0x62, 2, 0x13, 48, 0, 0, 3, 0, 0, 10, 0, 2, 0};
+    packet.resize(6 + 48 + 2);
+    setUbxChecksum(packet);
+    return packet;
+}
+} // namespace
+
+TEST_CASE("UBX: truncated GPS SFRBX preserves the immediately following L1S") {
+    uint8_t bits[32] = {0x53, 0xAC, 0x12, 0x34, 0x56};
+    bits[31] = 0xC0;
+    for (uint8_t words : {8, 9}) {
+        auto good = makeUbxSfrbx(2, bits);
+        good[4] = 8 + 4 * words;
+        good[10] = words;
+        good.resize(6 + good[4] + 2);
+        setUbxChecksum(good);
+        for (size_t kept = 8; kept <= 48; ++kept) {
+            CAPTURE(words);
+            CAPTURE(kept);
+            for (bool match_a : {false, true}) {
+                CAPTURE(match_a);
+                auto gps = gpsSfrbx();
+                gps.resize(6 + kept);
+                // 欠落後に外側の CK_A だけが偶然一致する場合も、次の CK_B で復旧する。
+                auto mixed = gps;
+                mixed.insert(mixed.end(), good.begin(), good.begin() + 48 - kept + 2);
+                setUbxChecksum(mixed);
+                gps[11] += good[48 - kept] - mixed[54] + (match_a ? 0 : 1);
+                mixed[11] = gps[11];
+                setUbxChecksum(mixed);
+                if (match_a && mixed[55] == good[49 - kept]) {
+                    ++gps[11];
+                    --gps[12];
+                }
+                UbxFramer framer;
+                Frame out{};
+                for (auto b : gps) CHECK_FALSE(framer.feed(b, out));
+                for (size_t i = 0; i < good.size(); ++i) {
+                    CHECK(framer.feed(good[i], out) == (i + 1 == good.size()));
+                }
+                CHECK(out.svid == 184);
+                CHECK(std::memcmp(out.bits, bits, sizeof(bits)) == 0);
+            }
+        }
+    }
+}
+
+TEST_CASE("UBX: valid skipped packets ignore embedded L1S prefixes and complete packets") {
+    uint8_t bits[32] = {0x53, 0xAC};
+    auto good = makeUbxSfrbx(2, bits);
+    for (uint8_t len : {48, 64}) {
+        for (size_t offset = 8; offset < len; ++offset) {
+            CAPTURE(len);
+            CAPTURE(offset);
+            auto gps = gpsSfrbx();
+            gps.resize(6 + len + 2);
+            gps[4] = len;
+            gps[10] = (len - 8) / 4;
+            for (size_t i = 0; i < good.size() && offset + i < len; ++i) {
+                gps[6 + offset + i] = good[i];
+            }
+            setUbxChecksum(gps);
+            UbxFramer framer;
+            Frame out{};
+            for (auto b : gps) CHECK_FALSE(framer.feed(b, out));
+            for (size_t i = 0; i < good.size(); ++i) {
+                CHECK(framer.feed(good[i], out) == (i + 1 == good.size()));
+            }
+            CHECK(out.svid == 184);
+            CHECK(std::memcmp(out.bits, bits, sizeof(bits)) == 0);
+        }
+    }
 }
 
 TEST_CASE("UBX: corrupted LEN_L on 40-byte RXM-SFRBX does not swallow following QZSS L1S frame") {

@@ -30,6 +30,7 @@ private:
     uint8_t  _buf[44] = {};   // SFRBX payload = ヘッダ 8 B + 4 B × 8/9 word（最大 44 B）
 
     bool parse(Frame& out);
+    void recoverSkipped(uint8_t b);
 };
 
 } // namespace internal
