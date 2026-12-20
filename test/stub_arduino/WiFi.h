@@ -6,6 +6,8 @@
 constexpr int WL_CONNECTED = 1;
 struct WiFiStub {
     void begin(const char*, const char*) {}
+    void reconnect() {}
+    void setAutoReconnect(bool) {}
     int status() const { return WL_CONNECTED; }
     const char* localIP() const { return "127.0.0.1"; }
 };

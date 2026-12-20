@@ -18,6 +18,9 @@
 //
 // Wi-Fi 接続や TCP 接続の待機で UART 受信が溢れないよう、loop() は Serial1 の
 // 読み取り・デコード・ローカル出力に専念し、ネットワーク接続と送信は別タスクで行う。
+// 切断中は最大 kTxQueueSize（4）件を送信待ちキューに保持し、再接続後に順次送信する。
+// 受信側で遅延到着が問題になる場合はタイムスタンプ等で判定すること。
+// キュー満杯時は最古の未送信通報を捨てて最新を残す。
 
 #if !defined(ESP32)
 #error "wifi_client uses the ESP32 Arduino core (WiFi.h / Serial1 / FreeRTOS)."
@@ -119,13 +122,18 @@ void setStatusLED(bool on) {
 }
 
 // Wi-Fi 接続（networkTask 内でのみ呼ぶため、待機中も loop() の UART 受信は止まらない）
-static void connectWiFi() {
+static void connectWiFi(bool firstAttempt) {
     lockSerial();
     Serial.print(F("[wifi] connecting to "));
     Serial.println(WIFI_SSID);
     unlockSerial();
 
-    WiFi.begin(WIFI_SSID, WIFI_PASS);
+    if (firstAttempt) {
+        WiFi.setAutoReconnect(true);
+        WiFi.begin(WIFI_SSID, WIFI_PASS);
+    } else {
+        WiFi.reconnect();
+    }
 
     int attempts = 0;
     while (WiFi.status() != WL_CONNECTED && attempts < 20) {
@@ -196,9 +204,10 @@ static void networkTask(void* /*pvParameters*/) {
             setStatusLED(false);
             uint32_t now = millis();
             if (!wifiStarted || (now - lastWifiAttempt >= kReconnectIntervalMs)) {
+                const bool firstAttempt = !wifiStarted;
                 wifiStarted = true;
                 lastWifiAttempt = now;
-                connectWiFi();
+                connectWiFi(firstAttempt);
             }
             vTaskDelay(pdMS_TO_TICKS(100));
             continue;
@@ -282,7 +291,17 @@ void loop() {
             unlockSerial();
 
             uint8_t slotIdx = 0;
-            if (xQueueReceive(g_freeQueue, &slotIdx, 0) == pdTRUE) {
+            bool gotSlot = (xQueueReceive(g_freeQueue, &slotIdx, 0) == pdTRUE);
+            if (!gotSlot) {
+                // 満杯時は最古の未送信通報を捨てて最新を残す（送信中スロットはどちらのキューにもないため競合しない）
+                if (xQueueReceive(g_readyQueue, &slotIdx, 0) == pdTRUE) {
+                    gotSlot = true;
+                    logLine(F("[tcp] dropped oldest (TX queue full)"));
+                } else {
+                    gotSlot = (xQueueReceive(g_freeQueue, &slotIdx, 0) == pdTRUE);
+                }
+            }
+            if (gotSlot) {
                 size_t required = 0;
                 size_t written = azaraC::toJson(msg, g_txSlots[slotIdx].buf, sizeof(g_txSlots[slotIdx].buf), &required);
                 if (required == written) {
