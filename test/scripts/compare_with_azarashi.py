@@ -160,7 +160,9 @@ def bounds_diffs(record: dict | None, azarac_msg: dict) -> list[dict]:
         return []
     forecasts = (record.get('data') or {}).get('forecasts') or []
     entries = (azarac_msg.get('data') or {}).get('entries') or []
-    if not forecasts and not any(isinstance(e, dict) and 'height_lower_m' in e for e in entries):
+    rec_type = record.get('type') or ''
+    is_tsunami = rec_type in ('qzss.dcr.tsunami', 'qzss.dcr.northwest_pacific_tsunami')
+    if not is_tsunami and not forecasts and not any(isinstance(e, dict) and 'height_lower_m' in e for e in entries):
         return []  # 津波以外（MT44・他カテゴリ）は照合しない
     diffs: list[dict] = []
     if len(forecasts) != len(entries):
@@ -179,9 +181,10 @@ def bounds_diffs(record: dict | None, azarac_msg: dict) -> list[dict]:
         missing_keys = [k for k in ('height_lower_m', 'height_upper_m') if k not in e]
         got = [e.get('height_lower_m'), e.get('height_upper_m')]
         if missing_keys or not _num_eq(exp[0], got[0]) or not _num_eq(exp[1], got[1]):
+            suffix = f' (missing: {",".join(missing_keys)})' if missing_keys else ''
             diffs.append({
                 'field': (f'azarashi.data.forecasts[{i}].height.range'
-                          f' vs azarac.data.entries[{i}].height_lower_m/height_upper_m'),
+                          f' vs azarac.data.entries[{i}].height_lower_m/height_upper_m{suffix}'),
                 'azarashi': exp,
                 'azarac': got,
             })

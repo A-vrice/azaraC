@@ -362,7 +362,7 @@ TEST_CASE("JSON DCX EX1 city codes with labels") {
 #endif
     CHECK(s.find("city_codes") == std::string::npos);
     CHECK(s.find("city_labels") == std::string::npos);
-    // array の閉じ括弧の後にカンマ、その後に ex_vn（無いと不正 JSON）
+    // jalert_target オブジェクトの閉じ括弧の後にカンマ、その後に ex_vn（無いと不正 JSON）
     CHECK(s.find("},\"ex_vn\"") != std::string::npos);
     CHECK(s.find("]\"ex_vn\"") == std::string::npos);
 }
