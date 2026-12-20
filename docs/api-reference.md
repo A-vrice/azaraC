@@ -18,8 +18,6 @@ v2 からの変更点は [v3 移行ガイド](migration-v3.md) を参照して�
 - 南海トラフのページ集約
 - カスタムフレーマ
 
----
-
 ## Parser
 
 GNSSモジュールからのバイト列を1バイトずつ受けて、デコード済みのメッセージを出すクラスです。
@@ -34,7 +32,7 @@ explicit Parser(IFramer& framer);
 
 コピーとムーブはできません。dedupテーブルや南海トラフのバッファが二重確保になることと、フレーマが呼び出し側の所有であることが理由です。
 
-メモリの目安: ホストの既定構成では 6,640 B で、静的確保を想定しています。主な内訳は dedup 4 KB と南海トラフ集約バッファ 2 個です。AVRプリセットでは約0.7 KBです。`feed()` のスタック使用量は実測でhost -Osが最大808 B、AVRプリセットが最大259 Bです（JSON出力は別の経路でhost 1,600 B）。
+メモリの目安: ホストの既定構成では 6,616 B（x86_64 -O2 実測）で、静的確保を想定しています。主な内訳は dedup 4 KB と南海トラフ集約バッファ 2 個です。AVRプリセットでは約0.7 KBです。`feed()` のスタック使用量は実測でhost -Osが最大808 B、AVRプリセットが最大259 Bです（JSON出力は別の経路でhost 1,600 B）。
 
 ### feed()
 
@@ -156,8 +154,6 @@ void loop() {
 }
 ```
 
----
-
 ## Message
 
 デコード済みのメッセージを格納する構造体です。
@@ -201,8 +197,6 @@ void processMessage(const azaraC::Message& msg) {
 ```
 
 `clear()` はスカラーを初期値へ戻し、ペイロードを破棄します。
-
----
 
 ## Mt43Data（MT=43 QZQSM）
 
@@ -412,8 +406,6 @@ if (parser.feed(b, msg)) {
 
 `MarineEntry` は `warning_code`（海上警報コード）と `region_code`（海域コード）の組です。
 
----
-
 ## Mt44Data（MT=44 DCX/CAMF）
 
 DCX/CAMFメッセージのデータ構造です。
@@ -534,8 +526,6 @@ struct DecodedEllipse {
 
 なお `service_kind`、`is_null_message`、B2中心の有無（`camf.b2_present`）、対象地域コード（`ex.ex_lalert_local.ex1`）は `Mt44Data` / `Mt44CamfRaw` 側の値そのものなので、`Mt44Decoded` には複製されていません。
 
----
-
 ## TimeFields / LatLon
 
 日時を表す構造体です。
@@ -564,8 +554,6 @@ struct LatLon {
     uint8_t  lon_sec;   // 経度（秒、0-59）
 };
 ```
-
----
 
 ## toJson
 
@@ -598,8 +586,6 @@ azaraC::toJson(msg, Serial);
 Serial.println();
 ```
 
----
-
 ### crc24q()
 
 CRC-24Q（IS-QZSS-L1S-009 §4.1.1.3）を計算します。受信経路が使うのと同じ実装です。
@@ -627,8 +613,6 @@ uint8_t bits[32] = {};
 uint32_t crc = azaraC::crc24q(bits, 226);
 setFrameBits(bits, 226, 24, crc);   // 226..249 bit に CRC を置く
 ```
-
----
 
 ## コンパイル時設定
 
@@ -708,8 +692,6 @@ DCRのカテゴリマクロ（12個）を0にすると、定義テーブルだ�
 AVRプリセット: `__AVR__` では `azaraC_config.h` のプリセットが効き、有効カテゴリはボードによらずSEISMIC/TSUNAMIのみになります。他の10カテゴリは大容量ボードでも既定は無効です（全部有効にすると、256 KBのボードでもユーザーのコードを置く余地がほぼ残りません）。DCX/CAMFはオプトインで、`AZARAC_AVR_LARGE_FLASH=1` または `AZARAC_ENABLE_DCX_CAMF=1` で有効になります。プリセットの値とメモリ要件は [アーキテクチャ](architecture.md#メモリ設計) を参照してください。
 AVRツールチェーンはlibstdc++ を含まないため、`src/internal/avr_std/` の最小シムが自動で適用され、APIは他のアーキテクチャと揃います。64 KiBを超えるFlashを持つAVRでのPROGMEMの扱いは [開発者ガイド](developer-guide.md) の「AVR開発」を参照してください。
 
----
-
 ## 南海トラフのページ集約
 
 ### getNankaiProgress()
@@ -725,8 +707,6 @@ bool getNankaiProgress(const NankaiEventKey& key, NankaiProgress& out) const;
 キーは `NankaiEventKey{info_code, report_month, report_day, report_hour, report_minute, information_type, report_classification}` の順で作ります。時刻は正規化前の `report_time` の値を使います。`information_type`（発表 = 0 / 取消 = 2）と `report_classification`（実警報 = 2 / 訓練・試験 = 7）には受信した電文の値を指定してください。同じ情報系列・報告時刻でもこれらの値が違えば別事象です。
 
 追い出しポリシーやメモリ使用量といった管理側の話は [アーキテクチャ](architecture.md) の「NankaiPageBuffer」を参照してください。
-
----
 
 ## カスタムフレーマ
 
@@ -757,8 +737,6 @@ public:
     }
 };
 ```
-
----
 
 ## 関連ドキュメント
 

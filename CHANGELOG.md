@@ -14,7 +14,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - `AZARAC_ENABLE_*` で無効化した MT=43 カテゴリの型とアクセサはコンパイルから除外される。
 - JSON の `schema_version` は 2 → 3。津波の `data.notifications` 追加に加え、ルートの `is_test`（`true`/`false`/`null`）追加、`crc24` の 6 桁大文字 16 進契約、`unsupported_category` の `note` ルート移動、MT=43 の `lat_deg`/`lon_deg` → `lat_d`/`lon_d`・`height_lower`/`height_upper` → `height_lower_m`/`height_upper_m`・`arrival_status` 常時出力・南海トラフ `truncated` bool 化、MT=44 の `a1` + `a1_msg_type_label` 分離・重複 `target_area_code` 削除・`head_to_area` bool 化・`jalert_target.prefectures[].position` → `code`・`data.ex_vn` 統一を含む。
 - `DecodedEllipseCore::azimuth_decideg` は `azimuth_microdeg` に改名され、格納値も10倍のmicrodegreesになる。JSONの `azimuth_deg` 出力は変わらない。
-- 非 AVR の `AZARAC_NANKAI_BUFFERS` の既定値は 1 → 2。既定構成の `Parser` は約 5.4 KB → ホスト実測 6,640 B となるため、対象ボードとビルド設定で RAM を再計測する。
+- 非 AVR の `AZARAC_NANKAI_BUFFERS` の既定値は 1 → 2。既定構成の `Parser` は約 5.4 KB → ホスト実測 6,616 B（x86_64 -O2）となるため、対象ボードとビルド設定で RAM を再計測する。
 
 詳しくは [v3 移行ガイド](docs/migration-v3.md) を参照。
 
@@ -80,14 +80,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **津波通知ラベルのガードと生成物の同期（2026-11-16）**: 津波の通知ラベルを `AZARAC_TSUNAMI_NOTIFICATION_LABELS` で制御するようにした。生成ガード（`gen_definitions.py`）と `AZARAC_FLASH_BUF_SIZE` の通常640 B（DCX/CAMF有効時は800 B）の分岐を同じマクロで駆動し、非AVR既定は `AZARAC_ENABLE_TSUNAMI`、AVRプリセット既定は0。表はEEW/震源と共有されるため、どちらかが有効なら0でもラベルは出る。`check_flash_buf.py` はこのマクロを擬似カテゴリとして扱い、AVRで有効化した場合の596 Bラベルも検証する。`keywords.txt` と `keywords_check.py` にも追加した（設定マクロ27）。
   津波通知の実アンカー（azarashiの `notifications_on_disaster_prevention_raw` = 122/123/124、warning 3、regions 600/610/760）とCAMF A7上限を `test_realdata_anchors.cpp` に追加し、生成ファイル `test_realdata_generated.cpp` の手書き不変条件を撤去した（再生成で消えるため）。
   `make -C test run-tsunami-labels-off` を追加し、ラベル無効構成（EEW/震源も無効）をCIで回す。
-  ドキュメントの実測・実挙動との同期: Parser RAM 6,640 B、未解決時刻の月日は生値、津波 `notifications` の記載、`Message` 91 B、Nankai集約時の `page` 規約。
+  ドキュメントの実測・実挙動との同期: Parser RAM 6,616 B、未解決時刻の月日は生値、津波 `notifications` の記載、`Message` 91 B、Nankai集約時の `page` 規約。
 - **cppcheckが `avr_layout_probe.cpp` の `#error` で落ちていた**: `-DAZARAC_NANKAI_MAX_PAGES=63` を渡すとcppcheckは「ユーザー定義あり」とみなして `#error` を報告する（`Preprocessor::handleErrors` の `showerror = !userDefines.empty() && !force`）。`avr-g++` 専用の `test/tools/avr_layout_probe.cpp` に `__AVR__` ガードを足した時点で、`static-analysis` ジョブが `preprocessorErrorDirective` で常時赤になった。
   `CPPCHECK_OPTS` と `scripts/analysis/cppcheck_summary.py` に `-D__CPPCHECK__` を追加し、ガードを `!defined(__AVR__) && !defined(__CPPCHECK__)` に変更した。`--suppress=preprocessorErrorDirective:tools/avr_layout_probe.cpp` ではなく定義で外すのは、抑制がファイル単位で将来の本物の `#error` 退行まで隠すため（`-D__CPPCHECK__` はcppcheck自身のselfcheckも使う慣用句で、実コンパイラに対してはガードが生きたまま残る）。
 - **Wi-Fi例の非ESP32ガードが効いていなかった**: `#error` が `#include <WiFi.h>` の後ろにあり、`WiFi.h` を持たないボードでは先に「ファイルが無い」エラーになっていた。ガードをincludeの前に移し、CIのWi-Fi例スキップ条件をボード名の列挙からFQBNの `esp32:` 判定へ揃えた（拡張マトリクスの `Arduino GIGA R1 WiFi` と `RP2040 Pico W` が落ちていた）。
 - **CIのcppcheckレポートとカバレッジが空だった**: `check` / `check-strict-compile` の末尾が `$(MAKE) clean` だったため、`check-xml` が書いた `cppcheck_report.xml` と `coverage` の `*.gcda` を後続ステップの前に消していた（`static-analysis` のサマリーがERROR行のみ、`coverage` のgcovrがデータ0件で100% 表示）。
   後始末を解析ビルドが作るlibの `.o`/`.d` の削除に限定した。`make -C test coverage` が `coverage_report.json` と `coverage.xml` も書き出し、`clean` はその2つを消さない（`ci.yml` の重複したgcovrステップは削除）。
 - **南海トラフの訓練/実警報が同時進行すると互いに追い出し合っていた**: `NankaiPageKey` がRc（訓練=7/実警報=2）を区別するため別バッファを要求するが、ホスト既定 `AZARAC_NANKAI_BUFFERS=1` では交互到着のたびにLRU追い出しが起き、どちらも永久に集約できなかった。
-  ホスト既定を2に変更（`sizeof(Parser)` 5,464→6,624 B、`static_assert` 上限5500→6700）。AVRプリセットはNANKAI自体が無効で、有効化時の既定は1のまま。`findOldestBuffer` の到達しない空バッファ分岐を削除し、追い出しは「最古・同値は先頭スロット」（真のLRUではない）であることをコメント明記。
+  ホスト既定を2に変更（`sizeof(Parser)` 5,464→6,616 B、`static_assert` 上限5500→6700）。AVRプリセットはNANKAI自体が無効で、有効化時の既定は1のまま。`findOldestBuffer` の到達しない空バッファ分岐を削除し、追い出しは「最古・同値は先頭スロット」（真のLRUではない）であることをコメント明記。
   `test_nankai_e2e.cpp` に完全交互到着で両事象が完成する回帰（BUFFERS>=2）と、BUFFERS=1の限界を固定する回帰を追加。3イベント以上の交互到着は依然未完成＝DoS限界はdocsに明記（60sタイムアウトがメモリ上限を保証）。
 - **`Parser::_last_now_ms` がdedup/Nankai無効でも8 B残っていた**: epoch guardの `#if` と同じ条件でメンバを囲み、`reset()` の初期化も揃えた。
 - **カテゴリ無効時に `examples/filter_by_category` がコンパイルできなかった**: `SeismicData` / `TsunamiData` / `TyphoonData` の利用が `AZARAC_ENABLE_*` でガードされておらず、AVRプリセット（TYPHOON=0）のMegaと全カテゴリ無効のArduino ZeroでCIが赤になっていた。各caseを型と同じマクロで囲んだ。

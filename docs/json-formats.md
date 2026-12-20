@@ -8,8 +8,6 @@ azaraCの `JsonSerializer`（C++ / `Print&`）が出力するJSONと、基本的
 
 本書の数値は `test/data/*_vectors.json` のNMEA 228通（MT=43 98通 / MT=44 130通）で測る（§2.6）。
 
----
-
 ## 1. azaraCのJSONスキーマ
 
 直下の構造はMTによって変わる。本文（電文の内容）は常に `data` の中に入る。
@@ -226,9 +224,7 @@ azarashiは同コードを `status: "undefined"` として区別する。
   下流は `a1 == 0` 単独で試験判定せず、`!note && dcx_type !== "NULL" && is_test === false` を前提に判定すること。
 - 実警報発報と解除報の分離:
   - MT=43: `!note && is_test === false && report_classification in {1, 2, 3}`
-  - MT=44: `!note && dcx_type !== "NULL" && is_test === false && a1 in {1, 2}`（Alert / Update）を**発報**、`a1 == 3`（All Clear）を**解除報**として扱うこと。
-
----
+  - MT=44: `!note && dcx_type !== "NULL" && is_test === false && a1 in {1, 2}`（Alert / Update）を発報、`a1 == 3`（All Clear）を解除報として扱うこと。
 
 ## 2. azarashiとの対応
 
@@ -250,7 +246,7 @@ azarashiは同コードを `status: "undefined"` として区別する。
 
 ### 2.2 コード値の表し方
 
-**azarashi** — `status` / `code` / `table` / `labels` の4項目（`azarashi/json/tables.py`）。
+azarashi: `status` / `code` / `table` / `labels` の4項目（`azarashi/json/tables.py`）。
 
 ```json
 {"status": "valid", "code": "610", "table": "qzss.dcr.tsunami_forecast_region",
@@ -264,7 +260,7 @@ azarashiは同コードを `status: "undefined"` として区別する。
   `undefined` は `labels: {}` で、コード番号そのものは `code` に残る
 - `ja`/`en` は併記される（両方ある場合）
 
-**azaraC** — 数値とラベルの並置。
+azaraC: 数値とラベルの並置。
 
 ```json
 {"region": 610, "region_label": "高知県"}
@@ -296,7 +292,7 @@ CAMFの表は英語のみなので `_label_en` は出ない。
 List A / List Bのcode 0は定義済みの空文字列 `""`。
 A11の10bitすべてが表の定義域なので「範囲外で `null`」は起きない（List Bは欠落コード29/30が `null`）。
 
-**A11国際ライブラリのcode 0の表記。**
+A11国際ライブラリのcode 0の表記:
 azarashiのJSONは、国際ライブラリのList A / List B（およびC10）のcode 0を `status:"special"` + `labels:{en:"No instruction"}` と表記する（`azarashi/json/tables.py` が定義表の `0: ''` を `No instruction` で上書きする）。
 azaraCは定義表の値である `""`（定義済みの空）を出す。
 CAMF Issue 1.2はこのコードを §3.5.3の本文で「Empty values are provided for each list (bit sequence 'null' in each list) … it is still possible to broadcast an alert message without any instruction」＝空値と述べ、`no instruction` と明記するのはC10の §3.7.3.4だけ（List A / List Bの表とAnnex §11では `reserved`）。
@@ -318,7 +314,7 @@ A9=1 / A2=71が5通、A9=0 / A2=111（Null Message）が1通。
 
 ### 2.3 数量（数値＋単位）
 
-**azarashi** — コードオブジェクト（§2.2）に形と `unit` が加わる（`azarashi/json/model.py` の `PROFILES`）。
+azarashi: コードオブジェクト（§2.2）に形と `unit` が加わる（`azarashi/json/model.py` の `PROFILES`）。
 
 | 形 | 内容 | 例 |
 |---|---|---|
@@ -326,7 +322,7 @@ A9=1 / A2=71が5通、A9=0 / A2=111（Null Message）が1通。
 | `range` | `range{lower,upper}` + `unit` | 津波の高さ `3m` = `{"range":{"lower":1,"upper":3},"unit":"m"}`（1m超〜3m以下） |
 | 値なし | `status`（`assumed` / `special` / `undefined`）+ `value: null` | 深さ511、長周期のcode 0 |
 
-**azaraC** — 形（`value` / `range`）の区別も `unit` も持たず、生値を出力。
+azaraC: 形（`value` / `range`）の区別も `unit` も持たず、生値を出力。
 ただし数量フィールドには `_label` が付き、境界（`500kmより深い`）とセンチネル（`不明`）は区別される。
 
 | 電文 | フィールド | azarashi | azaraC | 落ちるもの |
@@ -359,7 +355,7 @@ A9=1 / A2=71が5通、A9=0 / A2=111（Null Message）が1通。
 
 ### 2.4 時刻
 
-**azarashi** — `status` / `value` / `precision` / `source` の4項目（`azarashi/json/model.py` の `_time_value`）。`basis` は0.17.1で無くなった。
+azarashi: `status` / `value` / `precision` / `source` の4項目（`azarashi/json/model.py` の `_time_value`）。`basis` は0.17.1で無くなった。
 
 - `status` は §2.2と同じ4値。
   `valid` なら `value` がUTC日時。
@@ -375,8 +371,8 @@ A9=1 / A2=71が5通、A9=0 / A2=111（Null Message）が1通。
  "source": {"day": 0, "hour": 31, "minute": 63}}
 ```
 
-**azaraC** — `{month, day, hour, min, unix}` の5項目。
-`unix` は `unix_time == 0`（未解決）のとき **`null`**、解決済みのときは数値。
+azaraC: `{month, day, hour, min, unix}` の5項目。
+`unix` は `unix_time == 0`（未解決）のとき `null`、解決済みのときは数値。
 未解決（`report_unix` が2000-01-01未満）でも、電文が運んだ分解値は `month` / `day` / `hour` / `min` に保持し、`unix` だけが `null`。範囲外の `day` / `hour` / `min` は0、`month` は与えられた値のまま。津波の到着時刻（`resolveArrivalTime()`）は month/day を運ばないため、未解決時は month/day が 0 のまま hour/min だけが残る。DCX の onset は A7=0 または基準時刻が2000-01-01未満のとき全0になる。
 
 - 津波の到着時刻は §1.2の `arrival_status` で状態を明示する。
@@ -400,7 +396,7 @@ A9=1 / A2=71が5通、A9=0 / A2=111（Null Message）が1通。
 
 ### 2.5 繰り返し項目の組み方
 
-**azarashi** — 1件1オブジェクト。並列配列を作らない。
+azarashi: 1件1オブジェクト。並列配列を作らない。
 
 ```json
 "forecasts": [
@@ -408,7 +404,7 @@ A9=1 / A2=71が5通、A9=0 / A2=111（Null Message）が1通。
 ]
 ```
 
-**azaraC** — `entries[]` などの数値キーと `_label` の並置、およびJ-Alertのオブジェクト配列の2通り。
+azaraC: `entries[]` などの数値キーと `_label` の並置、およびJ-Alertのオブジェクト配列の2通り。
 
 ```json
 "entries": [{"arrival_time_raw": 488, "arrival_time": {…}, "height": 3,
@@ -483,13 +479,13 @@ azaraCが出さないもの: コード体系の明示（`table`）、単位（`u
 
 ### azarashiとの既知の意味論差（仕様準拠電文では実害なし）
 
-- **EEW仮定震源**: De=10かつMa=10の「仮定震源」をazarashiは `status:"assumed"` で区別するが、azaraCは区別しない（`depth`/`magnitude` の生コードは残る）。
-- **火山 `activity_time` の曖昧さ（Du）**: azarashiはDu≥6で時刻をNone、Du≥5で時分を0にするが、azaraCはDuを `activity_time` に適用しない（`ambiguity` は別途出力）。Du≥6でも `unix` が非nullで出るため、消費側は `ambiguity` を見て判断すること。
-- **津波 `Ta=0`**: azarashiは00:00を有効な到着時刻として扱うが、azaraCは `Ta` raw=0を未定義コードとして `null` 扱いにする。
-- **暦に存在しない日付**: 2/30・4/31・平年2/29等はazarashiが電文拒否（2/29は最寄り閏年）するのに対し、azaraCは `unix: null` の未解決とする（生フィールドは保持。黙って別月日へ正規化しない）。
-- **DCX `Vn`/`A1`**: azarashi準拠でバージョン無検証（将来バージョンでもv1配置で復号しうる）。MT=43の `ver!=1` 拒否とは非対称な設計判断。
-- **楕円半径code 29**: azaraCは仕様表（Table 4.2-17）の1367.116 km（1367116 m）を使う。azarashiは対数式の丸めで1367.117 kmになり1 m異なる（他31コードは一致）。
-- **南海トラフの同時追跡**: `AZARAC_NANKAI_BUFFERS`（ホスト既定2）を超える事象が同時進行すると集約できない限界がある（APIリファレンス参照）。
+- EEW仮定震源: De=10かつMa=10の「仮定震源」をazarashiは `status:"assumed"` で区別するが、azaraCは区別しない（`depth`/`magnitude` の生コードは残る）。
+- 火山 `activity_time` の曖昧さ（Du）: azarashiはDu≥6で時刻をNone、Du≥5で時分を0にするが、azaraCはDuを `activity_time` に適用しない（`ambiguity` は別途出力）。Du≥6でも `unix` が非nullで出るため、消費側は `ambiguity` を見て判断すること。
+- 津波 `Ta=0`: azarashiは00:00を有効な到着時刻として扱うが、azaraCは `Ta` raw=0を未定義コードとして `null` 扱いにする。
+- 暦に存在しない日付: 2/30・4/31・平年2/29等はazarashiが電文拒否（2/29は最寄り閏年）するのに対し、azaraCは `unix: null` の未解決とする（生フィールドは保持。黙って別月日へ正規化しない）。
+- DCX `Vn`/`A1`: azarashi準拠でバージョン無検証（将来バージョンでもv1配置で復号しうる）。MT=43の `ver!=1` 拒否とは非対称な設計判断。
+- 楕円半径code 29: azaraCは仕様表（Table 4.2-17）の1367.116 km（1367116 m）を使う。azarashiは対数式の丸めで1367.117 kmになり1 m異なる（他31コードは一致）。
+- 南海トラフの同時追跡: `AZARAC_NANKAI_BUFFERS`（ホスト既定2）を超える事象が同時進行すると集約できない限界がある（APIリファレンス参照）。
 
 方針: 形はazaraCのまま、azarashiの意味論のうちazaraCが落としている部分だけを取り込む。
 azarashiの出力（`table`/`labels`/`range`）をそのまま真似るとサイズが2.35倍になり組込みでの利点を失う。
@@ -504,8 +500,6 @@ azarashiの出力（`table`/`labels`/`range`）をそのまま真似るとサイ
 `unit` は持たない（単位は `_label` の文字列にしか無い）。
 境界型は津波の高さの `height_lower_m` / `height_upper_m` だけ。
 これら以外が必要な用途ではazarashiの出力を使う。
-
----
 
 ## 4. v1.0.xからの変更点
 
