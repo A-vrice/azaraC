@@ -324,7 +324,7 @@ if (parser.feed(b, msg)) {
 | `entries[5]` | `TsunamiEntry` | 予報区ごとの組 |
 | `count` | `uint8_t` | エントリ数 |
 
-`notification` のラベルは定義表（EEW/震源と共有）が有効なときだけ解決する。非AVRの既定では有効、AVRプリセット（EEW/震源も無効）では `notifications[].label` が `null` になる。津波単独でも有効にするには `AZARAC_TSUNAMI_NOTIFICATION_LABELS=1` を指定する。
+`notification` のラベルは定義表（EEW/震源と共有）が有効なときだけ解決します。非AVRの既定では有効、AVRプリセット（EEW/震源も無効）では `notifications[].label` が `null` になります。津波単独でも有効にするには `AZARAC_TSUNAMI_NOTIFICATION_LABELS=1` を指定してください。
 
 `TsunamiEntry` のフィールドは `arrival_time_raw`（到達時刻の生コード、12 bits）、`arrival_time`（解決済みの到達時刻）、`height_code`（津波の高さコード、4 bits）、`region_code`（津波予報区コード、10 bits）です。
 
