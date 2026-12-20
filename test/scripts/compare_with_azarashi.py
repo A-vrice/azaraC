@@ -161,9 +161,8 @@ def bounds_diffs(record: dict | None, azarac_msg: dict) -> list[dict]:
     forecasts = (record.get('data') or {}).get('forecasts') or []
     entries = (azarac_msg.get('data') or {}).get('entries') or []
     rec_type = record.get('type') or ''
-    is_tsunami = rec_type in ('qzss.dcr.tsunami', 'qzss.dcr.northwest_pacific_tsunami')
-    if not is_tsunami and not forecasts and not any(isinstance(e, dict) and 'height_lower_m' in e for e in entries):
-        return []  # 津波以外（MT44・他カテゴリ）は照合しない
+    if rec_type not in ('qzss.dcr.tsunami', 'qzss.dcr.northwest_pacific_tsunami'):
+        return []  # 津波以外（MT44・降灰など他カテゴリ）は照合しない
     diffs: list[dict] = []
     if len(forecasts) != len(entries):
         diffs.append({
