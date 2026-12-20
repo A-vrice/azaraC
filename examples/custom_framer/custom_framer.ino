@@ -49,11 +49,11 @@ private:
             if (++digits > 3 || svid > 255) return false;
             ++p;
         }
-        if (digits == 0 || *p != ',') return false;
+        if (digits == 0 || *p != ',' || svid < 181 || svid > 191) return false;
         ++p;
 
         // 32 バイト分の 16 進（64 桁）を要求する。
-        if (strlen(p) != 64) return false;
+        if (buf_ + len_ - p != 64) return false;
         for (uint8_t i = 0; i < 32; ++i) {
             const int hi = hexValue(p[i * 2]);
             const int lo = hexValue(p[i * 2 + 1]);

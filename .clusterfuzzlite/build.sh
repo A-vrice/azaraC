@@ -10,8 +10,9 @@
 # 受理/拒否の分岐は構成で変わるため、既定構成だけでは届かない経路がある。
 # 定義が構成ごとに違うのでオブジェクトは共有できず、構成別のディレクトリに分ける。
 #   fuzz_libfuzzer: 既定構成（従来どおり。corpus の継続性のため名前も定義も不変）
-#   fuzz_libfuzzer_small: AVR 相当の縮小構成。Nankai バッファ1個・最大4ページ、
-#     dedup 64スロットにし、有効カテゴリは震度・南海トラフ・津波のみ
+#   fuzz_libfuzzer_small: AVR の RAM 関連設定（Nankai バッファ1個・最大4ページ、
+#     dedup 64スロット）に合わせた縮小構成。有効カテゴリは震度・南海トラフ・津波
+#     （NANKAI と津波通知ラベルは AVR 既定と異なり有効）
 #   fuzz_libfuzzer_strict: 検証を厳格にした構成。dedup 無効、SVID 検証レベル2、
 #     NMEA の非0パディングを拒否する
 set -eu

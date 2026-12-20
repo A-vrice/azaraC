@@ -59,7 +59,7 @@ constexpr inline DedupKey dedupEventKey(uint32_t token) {
 // Is 4 + It 2 + Rc 3 + month 4 + day 5 + hour 5 + minute 6 = 29。
 // フィールド幅は電文と同じなので 7 つ揃えば衝突しない。
 // It を含めるのは NankaiPageKey と同じ理由（発表と取消を同一事象に潰さない）。
-// Rc を含めるのは訓練/試験（7）が実警報（2）を抑止したり、ページ本文が混ざったりするのを防ぐため。
+// Rc を含めるのは訓練/試験（7）が実警報（2）を抑止するのを防ぐため。
 // bits 29 は未使用、bit 30 は SYNTHETIC、bit 31 は VALID なので、合成鍵の payload 30 bit に収まる。
 constexpr inline uint32_t dedupEventToken(uint8_t info_code, uint8_t information_type, uint8_t month,
                                           uint8_t day, uint8_t hour, uint8_t minute,
