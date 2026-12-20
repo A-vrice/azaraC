@@ -15,13 +15,20 @@
 //   GNSS RX → GPIO5 (Serial1 TX)
 //   GND     → GND
 // C6 も GPIO4/5、classic ESP32 は GPIO16/17。S3/WROVER 等は配線に合わせて変更する。
+//
+// Wi-Fi 接続や TCP 接続の待機で UART 受信が溢れないよう、loop() は Serial1 の
+// 読み取り・デコード・ローカル出力に専念し、ネットワーク接続と送信は別タスクで行う。
 
 #if !defined(ESP32)
-#error "wifi_client uses the ESP32 Arduino core (WiFi.h / Serial1)."
+#error "wifi_client uses the ESP32 Arduino core (WiFi.h / Serial1 / FreeRTOS)."
 #endif
 
 #include <azaraC.h>
 #include <WiFi.h>
+#include <freertos/FreeRTOS.h>
+#include <freertos/task.h>
+#include <freertos/queue.h>
+#include <freertos/semphr.h>
 
 #ifndef WIFI_SSID
   #define WIFI_SSID "YOUR_SSID"
@@ -36,105 +43,53 @@
   #define SERVER_PORT 1883   // 送信先 TCP ポート（1883 は MQTT の慣習だが本例は生 JSON 行を送る）
 #endif
 
+// UART 受信バッファ（既定の 256 B ではタスク切替や瞬間的な遅延で溢れやすいため拡張する）
+static constexpr size_t   kUartRxBufferSize    = 2048;
+static constexpr size_t   kTxQueueSize         = 4;
+// 63 ページ集約（最大 1,134 B 本文）の全バイトが \u00XX（6 B）にエスケープされても
+// 6,804 B となり、JSON キー・メタデータ（数百〜千 B 程度）を加えても収まるよう 8192 B を確保する。
+// ESP32 では静的確保 4 * 8192 = 32 KB で十分余裕があり、loop() でのヒープ確保・断片化も避けられる。
+static constexpr size_t   kJsonBufSize         = 8192;
+static constexpr uint32_t kNetTaskStackSize    = 6144; // バイト単位（ESP32 FreeRTOS）
+static constexpr uint32_t kReconnectIntervalMs = 5000;
+static constexpr int32_t  kTcpConnectTimeoutMs = 3000;
+
 azaraC::Parser  parser;
 azaraC::Message msg;
-WiFiClient wifiClient;
-
-uint32_t lastReconnectAttempt = 0;
-uint32_t lastTcpAttempt = 0;
-const uint32_t RECONNECT_INTERVAL = 5000;
-const int32_t TCP_CONNECT_TIMEOUT_MS = 3000;
-// 部分送信直後の一度だけ待ち時間を短くする。9600 bps (8N1) で約 96 バイト分。DNS 待ちは別。
-const int32_t TCP_FAST_RETRY_MS = 100;
-bool serverConnected = false;
-bool reconnectPending = false;
+WiFiClient      wifiClient;
 
 static uint32_t cached_gnss_unix_time = 0;
 
-void connectWiFi() {
-    Serial.print(F("[wifi] connecting to "));
-    Serial.println(WIFI_SSID);
+// Serial 出力を JSON 行単位で排他する（networkTask のログが JSON 行に混ざるのを防ぐ）
+static StaticSemaphore_t g_serialMutexBuffer;
+static SemaphoreHandle_t g_serialMutex = nullptr;
 
-    WiFi.begin(WIFI_SSID, WIFI_PASS);
-
-    int attempts = 0;
-    while (WiFi.status() != WL_CONNECTED && attempts < 20) {
-        delay(500);
-        Serial.print(F("."));
-        attempts++;
-    }
-
-    if (WiFi.status() == WL_CONNECTED) {
-        Serial.println(F(" OK"));
-        Serial.print(F("[wifi] IP: "));
-        Serial.println(WiFi.localIP());
-    } else {
-        Serial.println(F(" FAILED"));
-    }
-}
-
-// TCPサーバー接続（切断時のみ再接続を試みる）
-bool connectServer() {
-    if (wifiClient.connected()) {
-        serverConnected = true;
-        return true;
-    }
-
-    Serial.print(F("[tcp] connecting to "));
-    Serial.print(SERVER_HOST);
-    Serial.print(F(":"));
-    Serial.println(SERVER_PORT);
-
-    const int32_t timeoutMs = reconnectPending ? TCP_FAST_RETRY_MS : TCP_CONNECT_TIMEOUT_MS;
-    if (wifiClient.connect(SERVER_HOST, SERVER_PORT, timeoutMs)) {
-        Serial.println(F("[tcp] connected"));
-        serverConnected = true;
-        return true;
-    } else {
-        Serial.println(F("[tcp] connection failed"));
-        serverConnected = false;
-        return false;
-    }
-}
-
-class WifiPrint : public Print {
-public:
-    WiFiClient& client;
-    bool failed = false;
-    explicit WifiPrint(WiFiClient& c) : client(c) {}
-    using Print::write;
-    size_t write(uint8_t c) override {
-        if (failed) return 0;
-        size_t n = client.write(c);
-        if (n != 1) failed = true;
-        return n;
-    }
-    size_t write(const uint8_t* buf, size_t len) override {
-        if (failed) return 0;
-        size_t n = client.write(buf, len);
-        if (n != len) failed = true;
-        return n;
-    }
+// 静的確保した JSON 行バッファをインデックスキューで受け渡す（借用ポインタやヒープ確保を避ける）
+struct TxSlot {
+    char   buf[kJsonBufSize];
+    size_t len = 0;
 };
 
-bool sendJson(const azaraC::Message& msg) {
-    if (!wifiClient.connected()) {
-        serverConnected = false;
-        return false;
-    }
+static TxSlot          g_txSlots[kTxQueueSize];
+static StaticQueue_t   g_freeQueueBuffer;
+static StaticQueue_t   g_readyQueueBuffer;
+static uint8_t         g_freeQueueStorage[kTxQueueSize];
+static uint8_t         g_readyQueueStorage[kTxQueueSize];
+static QueueHandle_t   g_freeQueue  = nullptr;
+static QueueHandle_t   g_readyQueue = nullptr;
 
-    WifiPrint wifiPrint(wifiClient);
-    azaraC::toJson(msg, wifiPrint);
-    wifiPrint.println();
+static void lockSerial() {
+    if (g_serialMutex) xSemaphoreTake(g_serialMutex, portMAX_DELAY);
+}
 
-    // toJson() は Print::write() の戻り値を検査しないため、シンク側で全バイト書き込みと接続維持を確認する。
-    if (wifiPrint.failed || !wifiClient.connected()) {
-        wifiClient.stop();
-        serverConnected = false;
-        reconnectPending = true;
-        return false;
-    }
-    return true;
+static void unlockSerial() {
+    if (g_serialMutex) xSemaphoreGive(g_serialMutex);
+}
+
+static void logLine(const __FlashStringHelper* s) {
+    lockSerial();
+    Serial.println(s);
+    unlockSerial();
 }
 
 // ステータスLED制御（active low）。既定では ESP32C3 Dev Module（DevKitM-1 など、
@@ -163,15 +118,134 @@ void setStatusLED(bool on) {
 #endif
 }
 
+// Wi-Fi 接続（networkTask 内でのみ呼ぶため、待機中も loop() の UART 受信は止まらない）
+static void connectWiFi() {
+    lockSerial();
+    Serial.print(F("[wifi] connecting to "));
+    Serial.println(WIFI_SSID);
+    unlockSerial();
+
+    WiFi.begin(WIFI_SSID, WIFI_PASS);
+
+    int attempts = 0;
+    while (WiFi.status() != WL_CONNECTED && attempts < 20) {
+        delay(500);
+        attempts++;
+    }
+
+    lockSerial();
+    if (WiFi.status() == WL_CONNECTED) {
+        Serial.print(F("[wifi] connected, IP: "));
+        Serial.println(WiFi.localIP());
+    } else {
+        Serial.println(F("[wifi] connection failed"));
+    }
+    unlockSerial();
+}
+
+// TCP サーバー接続（切断時のみ、networkTask 内でのみ呼ぶ）
+static bool connectServer() {
+    if (wifiClient.connected()) {
+        return true;
+    }
+
+    lockSerial();
+    Serial.print(F("[tcp] connecting to "));
+    Serial.print(SERVER_HOST);
+    Serial.print(F(":"));
+    Serial.println(SERVER_PORT);
+    unlockSerial();
+
+    if (wifiClient.connect(SERVER_HOST, SERVER_PORT, kTcpConnectTimeoutMs)) {
+        logLine(F("[tcp] connected"));
+        return true;
+    }
+
+    wifiClient.stop();
+    logLine(F("[tcp] connection failed"));
+    return false;
+}
+
+static bool writeAll(const uint8_t* data, size_t len) {
+    size_t sent = 0;
+    while (sent < len) {
+        if (!wifiClient.connected()) return false;
+        size_t n = wifiClient.write(data + sent, len - sent);
+        if (n == 0) return false;
+        sent += n;
+    }
+    return wifiClient.connected();
+}
+
+static bool sendJsonLine(const TxSlot& slot) {
+    if (!wifiClient.connected()) return false;
+    static const uint8_t kNewline = '\n';
+    if (!writeAll(reinterpret_cast<const uint8_t*>(slot.buf), slot.len)) return false;
+    return writeAll(&kNewline, 1);
+}
+
+// Wi-Fi 接続・TCP 再接続・送信を担当するタスク。
+// シングルコア（ESP32-C3 / C6）でも動作するようコア固定しない。
+static void networkTask(void* /*pvParameters*/) {
+    uint32_t lastWifiAttempt = 0;
+    uint32_t lastTcpAttempt  = 0;
+    bool     wifiStarted     = false;
+
+    for (;;) {
+        if (WiFi.status() != WL_CONNECTED) {
+            setStatusLED(false);
+            uint32_t now = millis();
+            if (!wifiStarted || (now - lastWifiAttempt >= kReconnectIntervalMs)) {
+                wifiStarted = true;
+                lastWifiAttempt = now;
+                connectWiFi();
+            }
+            vTaskDelay(pdMS_TO_TICKS(100));
+            continue;
+        }
+
+        setStatusLED(true);
+
+        if (!wifiClient.connected()) {
+            uint32_t now = millis();
+            if (now - lastTcpAttempt >= kReconnectIntervalMs) {
+                lastTcpAttempt = now;
+                connectServer();
+            }
+            vTaskDelay(pdMS_TO_TICKS(50));
+            continue;
+        }
+
+        uint8_t slotIdx = 0;
+        if (xQueueReceive(g_readyQueue, &slotIdx, pdMS_TO_TICKS(50)) == pdTRUE) {
+            if (sendJsonLine(g_txSlots[slotIdx])) {
+                logLine(F("[tcp] sent"));
+            } else {
+                // 短い書き込み等でソケットが壊れている場合に備え、必ず切断して次回ループで再接続へ落とす
+                wifiClient.stop();
+                logLine(F("[tcp] send failed (disconnected)"));
+            }
+            xQueueSend(g_freeQueue, &slotIdx, portMAX_DELAY);
+        }
+    }
+}
+
 void setup() {
     Serial.begin(115200);
     uint32_t start = millis();
     while (!Serial && (millis() - start < 5000)) { delay(10); } // 5秒タイムアウト
 
-    Serial.println(F("[azaraC] wifi_client ready"));
+    g_serialMutex = xSemaphoreCreateMutexStatic(&g_serialMutexBuffer);
+    g_freeQueue   = xQueueCreateStatic(kTxQueueSize, sizeof(uint8_t), g_freeQueueStorage, &g_freeQueueBuffer);
+    g_readyQueue  = xQueueCreateStatic(kTxQueueSize, sizeof(uint8_t), g_readyQueueStorage, &g_readyQueueBuffer);
+    for (uint8_t i = 0; i < kTxQueueSize; ++i) {
+        xQueueSend(g_freeQueue, &i, 0);
+    }
 
-    connectWiFi();
+    logLine(F("[azaraC] wifi_client ready"));
 
+    // begin() より前に受信バッファサイズを拡張する
+    Serial1.setRxBufferSize(kUartRxBufferSize);
 #if defined(ARDUINO_ESP32C3_DEV) || defined(CONFIG_IDF_TARGET_ESP32C3)
     Serial1.begin(9600, SERIAL_8N1, /*rx=*/4, /*tx=*/5);
 #elif defined(CONFIG_IDF_TARGET_ESP32C6) || defined(ARDUINO_ESP32C6_DEV)
@@ -183,46 +257,48 @@ void setup() {
 #else
     Serial1.begin(9600, SERIAL_8N1);
 #endif
+
+    // loop() より先にネットワーク接続を開始しないことで、起動直後から UART を読み続けられる
+    BaseType_t rc = xTaskCreate(networkTask, "azaraC_net", kNetTaskStackSize, nullptr, 1, nullptr);
+    if (rc != pdPASS) {
+        setStatusLED(false);
+        logLine(F("[net] task creation failed"));
+    }
 }
 
 void loop() {
     parser.updateClock();  // 無受信期間でも 32 bit 時刻の折り返しを観測する
-    if (WiFi.status() != WL_CONNECTED) {
-        setStatusLED(false);
-        serverConnected = false;  // サーバー接続も切断
-        uint32_t now = millis();
-        if (now - lastReconnectAttempt > RECONNECT_INTERVAL) {
-            lastReconnectAttempt = now;
-            connectWiFi();
-        }
-    } else {
-        setStatusLED(true);
-        // サーバーは切断時のみ、Wi-Fi 接続済みのときだけ再接続を試みる
-        if (!serverConnected) {
-            uint32_t now = millis();
-            if (reconnectPending || now - lastTcpAttempt > RECONNECT_INTERVAL) {
-                lastTcpAttempt = now;
-                connectServer();
-                reconnectPending = false;
-            }
-        }
-    }
 
+    bool readAny = false;
     while (Serial1.available()) {
+        readAny = true;
         uint8_t b = static_cast<uint8_t>(Serial1.read());
 
         // 第3引数に UNIX 時刻を渡すと DCR/DCX 電文の「年」が解決する
         if (parser.feed(b, msg, cached_gnss_unix_time)) {
+            lockSerial();
             azaraC::toJson(msg, Serial);
             Serial.println();
+            unlockSerial();
 
-            if (sendJson(msg)) {
-                Serial.println(F("[tcp] sent"));
+            uint8_t slotIdx = 0;
+            if (xQueueReceive(g_freeQueue, &slotIdx, 0) == pdTRUE) {
+                size_t required = 0;
+                size_t written = azaraC::toJson(msg, g_txSlots[slotIdx].buf, sizeof(g_txSlots[slotIdx].buf), &required);
+                if (required == written) {
+                    g_txSlots[slotIdx].len = written;
+                    xQueueSend(g_readyQueue, &slotIdx, 0);
+                } else {
+                    xQueueSend(g_freeQueue, &slotIdx, 0);
+                    logLine(F("[tcp] skipped (JSON exceeds buffer)"));
+                }
             } else {
-                Serial.println(F("[tcp] send failed"));
-                // UART の次の通報を読む前に loop() 冒頭で一度だけ再接続を試みる。
-                if (reconnectPending) return;
+                logLine(F("[tcp] dropped (TX queue full)"));
             }
         }
+    }
+
+    if (!readAny) {
+        delay(1);
     }
 }
