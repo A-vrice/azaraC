@@ -1,3 +1,4 @@
+#include <atomic>
 #include <azaraC.h>
 #include <WiFi.h>
 #include "doctest.h"
@@ -32,6 +33,9 @@ void resetQueuesAndSerial() {
     Serial.clear();
     Serial1.input.clear();
     Serial1.pos = 0;
+    g_droppedOldest.store(0);
+    g_skippedTooLarge.store(0);
+    g_droppedFull.store(0);
     g_serialMutex = xSemaphoreCreateMutexStatic(&g_serialMutexBuffer);
     g_freeQueue = xQueueCreateStatic(kTxQueueSize, sizeof(uint8_t), g_freeQueueStorage, &g_freeQueueBuffer);
     g_readyQueue = xQueueCreateStatic(kTxQueueSize, sizeof(uint8_t), g_readyQueueStorage, &g_readyQueueBuffer);
@@ -187,6 +191,8 @@ TEST_CASE("WiFi: when TX queue is full, loop drops oldest report and keeps lates
     CHECK(Serial1.available() == 0);
     CHECK(g_freeQueue->count == 0);
     REQUIRE(g_readyQueue->count == kTxQueueSize);
+    CHECK(g_droppedOldest.load() == 1);
+    drainTxCounters();
     CHECK(Serial.str().find("[tcp] dropped oldest (TX queue full)") != std::string::npos);
 
     for (uint8_t expected = 2; expected <= 5; ++expected) {

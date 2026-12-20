@@ -280,13 +280,15 @@ Last SVID:         184
 
 ### wifi_client - Wi-Fiクライアント出力
 
-JSONメッセージをTCPサーバーに送信します。
+1 行 JSON の生テキストを TCP ストリームとしてサーバーに送信します（MQTT や HTTP プロトコルではありません）。
 
-**用途**:
+**注意点**:
 
-- MQTTブローカーへの転送
-- HTTPエンドポイントへの送信
-- リモートログサーバーへの転送
+- MQTT ブローカーへ転送する場合は PubSubClient 等で `CONNECT` / `PUBLISH` を実装してください（ポート 1883 に生 JSON を送ってもブローカーは切断します）
+- HTTP エンドポイントへ送信する場合は別途 POST リクエストの実装が必要です
+- WAN など信頼できない経路へ転送する場合は `WiFiClientSecure`（TLS）を使用してください
+- 送信キューは最大 4 件（静的バッファ）を保持し、切断時や送信失敗時は再接続後に再送します。キュー満杯時は最古の未送信通報を捨てて最新を残します
+- Serial への JSON エコーとネットワーク送受信は別タスクで行い、`loop()` が UART 受信で詰まらないようにしています
 
 **必要な設定**:
 
@@ -294,19 +296,7 @@ JSONメッセージをTCPサーバーに送信します。
 #define WIFI_SSID   "YOUR_SSID"
 #define WIFI_PASS   "YOUR_PASS"
 #define SERVER_HOST "192.168.1.100"
-#define SERVER_PORT 1883
-```
-
-**カスタムPrintクラス例**:
-
-```cpp
-class WifiPrint : public Print {
-public:
-    WiFiClient& client;
-    WifiPrint(WiFiClient& c) : client(c) {}
-    size_t write(uint8_t c) override { return client.write(c); }
-    size_t write(const uint8_t* buf, size_t len) override { return client.write(buf, len); }
-};
+#define SERVER_PORT 1883   // 既定値。送信先 TCP サーバーのポートに合わせて変更する
 ```
 
 ---
@@ -404,7 +394,7 @@ Serial1.begin(9600, SERIAL_8N1, 10, 11);
 
 1. **C++17を有効化**: arduino-cli なら `--build-property "compiler.cpp.extra_flags=-std=gnu++17"`。
    PlatformIO なら `build_flags = -std=gnu++17`（[`platformio.ini.example`](../platformio.ini.example)）。
-   Arduino IDE 2.x にはコンパイルフラグの設定項目が無いため、C++17 が既定のコアを使うか PlatformIO を使ってください
+   Arduino IDE では対象コアの `platform.txt` と同じフォルダに `platform.local.txt` を作成し、`compiler.cpp.extra_flags=-std=gnu++17` を記述して IDE を再起動してください（[`docs/getting-started.md`](../docs/getting-started.md) 参照）
 2. **ボードサポートを確認**: 推奨環境はESP32 コア ≥ 3.x
 3. **ライブラリのインストール**: azaraCがlibrariesフォルダにあるか確認
 

@@ -1305,7 +1305,9 @@ TEST_CASE("Nankai E2E: reversed completion still reports page 1") {
 }
 #endif // AZARAC_NANKAI_MAX_PAGES >= 27
 
-// ゼロ長集約（全ページ本文が 0）は is_aggregated=false のまま、完成ページ番号を provenance として保つ。
+// ゼロ長集約（全ページ本文が 0）でも完成イベントは is_aggregated=true となり、
+// truncated と text_utf8:"" を出力する（text_hex[] へはフォールバックしない）。
+// 完成ページ番号は provenance として保つ。
 TEST_CASE("Nankai E2E: zero-length aggregation keeps completing page number") {
     azaraC::Parser parser;
     azaraC::Message msg;
@@ -1319,14 +1321,61 @@ TEST_CASE("Nankai E2E: zero-length aggregation keeps completing page number") {
 
     const azaraC::NankaiData* nankai = msg.getMt43()->getNankai();
     REQUIRE(nankai != nullptr);
-    CHECK(nankai->is_aggregated == false);
+    CHECK(nankai->is_aggregated == true);
+    CHECK(nankai->aggregated_len == 0);
+    CHECK(nankai->aggregated_text_ptr == nullptr);
+    CHECK(nankai->truncated == false);
     CHECK(nankai->page == 2);
     CHECK(nankai->total_page == 2);
 
     StringPrint sp;
     internal::JsonSerializer::serialize(msg, sp);
     const auto& s = sp.str();
+    CHECK(s.find("\"truncated\":false") != std::string::npos);
     CHECK(s.find("\"page\":2") != std::string::npos);
-    CHECK(s.find("\"text_hex\"") != std::string::npos);
+    CHECK(s.find("\"total_page\":2") != std::string::npos);
+    CHECK(s.find("\"text_utf8\":\"\"") != std::string::npos);
+    CHECK(s.find("\"text_hex\"") == std::string::npos);
 }
+
+#if AZARAC_NANKAI_MAX_PAGES + 2 <= 63
+// MAX_PAGES 打ち切りかつ本文が空でも is_aggregated=true で truncated:true / text_utf8:"" を出力する。
+TEST_CASE("Nankai E2E: MAX_PAGES truncation with empty body emits aggregated JSON") {
+    const uint8_t MP = NankaiPageBuffer::MAX_PAGES;
+    const uint8_t TOTAL = static_cast<uint8_t>(MP + 2);
+    const uint8_t zeros[18] = {};
+
+    azaraC::Parser parser;
+    azaraC::Message msg;
+    uint8_t bits[32];
+
+    for (uint8_t page = 1; page <= MP; ++page) {
+        buildNankaiPage(page, TOTAL, 5, zeros, 18, bits);
+        const bool output = feedAll(parser, msg, makeNmeaQzqsm(58, bits));
+        if (page < MP) {
+            CHECK_FALSE(output);
+        } else {
+            REQUIRE(output);
+        }
+    }
+
+    const azaraC::NankaiData* nankai = msg.getMt43()->getNankai();
+    REQUIRE(nankai != nullptr);
+    CHECK(nankai->is_aggregated == true);
+    CHECK(nankai->aggregated_len == 0);
+    CHECK(nankai->aggregated_text_ptr == nullptr);
+    CHECK(nankai->truncated == true);
+    CHECK(nankai->page == MP);
+    CHECK(nankai->total_page == TOTAL);
+
+    StringPrint sp;
+    internal::JsonSerializer::serialize(msg, sp);
+    const auto& s = sp.str();
+    CHECK(s.find("\"truncated\":true") != std::string::npos);
+    CHECK(s.find("\"page\":" + std::to_string(MP)) != std::string::npos);
+    CHECK(s.find("\"total_page\":" + std::to_string(TOTAL)) != std::string::npos);
+    CHECK(s.find("\"text_utf8\":\"\"") != std::string::npos);
+    CHECK(s.find("\"text_hex\"") == std::string::npos);
+}
+#endif // AZARAC_NANKAI_MAX_PAGES + 2 <= 63
 #endif // AZARAC_ENABLE_NANKAI

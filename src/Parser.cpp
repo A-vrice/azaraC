@@ -261,7 +261,7 @@ internal::NankaiAggregateResult Parser::processNankaiAggregation(
     if (outMt43) {
         NankaiData* outNankai = outMt43->getNankai();
         if (outNankai) {
-            outNankai->is_aggregated = false;
+            outNankai->is_aggregated = true;
             outNankai->aggregated_len = 0;
             outNankai->aggregated_text_ptr = nullptr;
             outNankai->truncated = buffer->truncated;
@@ -275,7 +275,6 @@ internal::NankaiAggregateResult Parser::processNankaiAggregation(
                 // 次の feed() または reset() まで有効（NankaiData の説明参照）。
                 outNankai->aggregated_text_ptr = buffer->aggregated_text;
                 outNankai->aggregated_len = textLen;
-                outNankai->is_aggregated = true;
             }
         }
     }

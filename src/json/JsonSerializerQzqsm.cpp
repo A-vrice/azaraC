@@ -79,7 +79,9 @@ bool serializeEEW(const Mt43Data* d, Print& out) {
         qzss_dcr_jma_long_period_ground_motion_upper_limit_lookup,
         qzss_dcr_jma_long_period_ground_motion_upper_limit_en_lookup, eew->long_period_upper, false);
     wk(out, AZARAC_KEY("notifications")); out.print('[');
-    for (uint8_t i = 0; i < eew->notification_count; ++i) {
+    const uint8_t notification_cap = static_cast<uint8_t>(sizeof(eew->notification) / sizeof(eew->notification[0]));
+    const uint8_t notification_n = eew->notification_count > notification_cap ? notification_cap : eew->notification_count;
+    for (uint8_t i = 0; i < notification_n; ++i) {
         if (i) writeChar(out, ',');
         uint16_t code = eew->notification[i];
         out.print('{');
@@ -154,7 +156,9 @@ bool serializeHypocenter(const Mt43Data* d, Print& out) {
         qzss_dcr_jma_epicenter_and_hypocenter_lookup,
         qzss_dcr_jma_epicenter_and_hypocenter_en_lookup, hypo->epicenter, false);
     wk(out, AZARAC_KEY("notifications")); out.print('[');
-    for (uint8_t i = 0; i < hypo->notification_count; ++i) {
+    const uint8_t notification_cap = static_cast<uint8_t>(sizeof(hypo->notification) / sizeof(hypo->notification[0]));
+    const uint8_t notification_n = hypo->notification_count > notification_cap ? notification_cap : hypo->notification_count;
+    for (uint8_t i = 0; i < notification_n; ++i) {
         if (i) writeChar(out, ',');
         uint16_t code = hypo->notification[i];
         out.print('{');
@@ -177,7 +181,9 @@ bool serializeSeismic(const Mt43Data* d, Print& out) {
     
     writeDHM(out, AZARAC_KEY("quake_time"), seis->quake_time);
     wk(out, AZARAC_KEY("entries")); out.print('[');
-    for (uint8_t i = 0; i < seis->count; ++i) {
+    const uint8_t entry_cap = static_cast<uint8_t>(sizeof(seis->entries) / sizeof(seis->entries[0]));
+    const uint8_t entry_n = seis->count > entry_cap ? entry_cap : seis->count;
+    for (uint8_t i = 0; i < entry_n; ++i) {
         if (i) writeChar(out, ',');
         out.print('{');
         wf_u(out, AZARAC_KEY("intensity"), seis->entries[i].intensity_code);
@@ -213,7 +219,9 @@ bool serializeNankai(const Mt43Data* d, Print& out) {
         wf_u(out, AZARAC_KEY("total_page"), nankai->total_page);
         wk(out, AZARAC_KEY("text_utf8"));
         if (nankai->aggregated_len > 0 && nankai->aggregated_text_ptr) {
-            writeStrUtf8(out, std::string_view(nankai->aggregated_text_ptr, nankai->aggregated_len));
+            constexpr uint16_t max_len = static_cast<uint16_t>(NankaiPageBuffer::MAX_PAGES) * NankaiPageBuffer::TEXT_PER_PAGE;
+            const uint16_t len = nankai->aggregated_len > max_len ? max_len : nankai->aggregated_len;
+            writeStrUtf8(out, std::string_view(nankai->aggregated_text_ptr, len));
         } else {
             // 集約済みスキーマと単ページスキーマを排他に保つため text_hex[] へフォールバックしない
             writeRaw(out, AZARAC_KEY("\"\""));
@@ -244,7 +252,9 @@ bool serializeTsunami(const Mt43Data* d, Print& out) {
         qzss_dcr_jma_tsunami_warning_code_lookup,
         qzss_dcr_jma_tsunami_warning_code_en_lookup, tsunami->warning_code, false);
     wk(out, AZARAC_KEY("notifications")); out.print('[');
-    for (uint8_t i = 0; i < tsunami->notification_count; ++i) {
+    const uint8_t notification_cap = static_cast<uint8_t>(sizeof(tsunami->notification) / sizeof(tsunami->notification[0]));
+    const uint8_t notification_n = tsunami->notification_count > notification_cap ? notification_cap : tsunami->notification_count;
+    for (uint8_t i = 0; i < notification_n; ++i) {
         if (i) writeChar(out, ',');
         uint16_t code = tsunami->notification[i];
         out.print('{');
@@ -254,7 +264,9 @@ bool serializeTsunami(const Mt43Data* d, Print& out) {
     }
     writeRaw(out, AZARAC_KEY("],"));
     wk(out, AZARAC_KEY("entries")); out.print('[');
-    for (uint8_t i = 0; i < tsunami->count; ++i) {
+    const uint8_t entry_cap = static_cast<uint8_t>(sizeof(tsunami->entries) / sizeof(tsunami->entries[0]));
+    const uint8_t entry_n = tsunami->count > entry_cap ? entry_cap : tsunami->count;
+    for (uint8_t i = 0; i < entry_n; ++i) {
         if (i) writeChar(out, ',');
         const TsunamiEntry& e = tsunami->entries[i];
         out.print('{');
@@ -294,7 +306,9 @@ bool serializeNwPacTsu(const Mt43Data* d, Print& out) {
     wf_s(out, AZARAC_KEY("potential_label"),
         qzss_dcr_jma_tsunamigenic_potential_en_lookup(nw_pac->potential));
     wk(out, AZARAC_KEY("entries")); out.print('[');
-    for (uint8_t i = 0; i < nw_pac->count; ++i) {
+    const uint8_t entry_cap = static_cast<uint8_t>(sizeof(nw_pac->entries) / sizeof(nw_pac->entries[0]));
+    const uint8_t entry_n = nw_pac->count > entry_cap ? entry_cap : nw_pac->count;
+    for (uint8_t i = 0; i < entry_n; ++i) {
         if (i) writeChar(out, ',');
         const NwPacTsunamiEntry& e = nw_pac->entries[i];
         out.print('{');
@@ -343,7 +357,9 @@ bool serializeVolcano(const Mt43Data* d, Print& out) {
         qzss_dcr_jma_volcano_name_lookup,
         qzss_dcr_jma_volcano_name_en_lookup, vol->volcano_name, false);
     wk(out, AZARAC_KEY("local_govs")); out.print('[');
-    for (uint8_t i = 0; i < vol->lg_count; ++i) {
+    const uint8_t lg_cap = static_cast<uint8_t>(sizeof(vol->local_govs) / sizeof(vol->local_govs[0]));
+    const uint8_t lg_n = vol->lg_count > lg_cap ? lg_cap : vol->lg_count;
+    for (uint8_t i = 0; i < lg_n; ++i) {
         if (i) writeChar(out, ',');
         out.print('{');
         wf_u(out, AZARAC_KEY("code"), vol->local_govs[i]);
@@ -373,7 +389,9 @@ bool serializeAshFall(const Mt43Data* d, Print& out) {
         qzss_dcr_jma_volcano_name_lookup,
         qzss_dcr_jma_volcano_name_en_lookup, ash->volcano_name, false);
     wk(out, AZARAC_KEY("entries")); out.print('[');
-    for (uint8_t i = 0; i < ash->count; ++i) {
+    const uint8_t entry_cap = static_cast<uint8_t>(sizeof(ash->entries_time) / sizeof(ash->entries_time[0]));
+    const uint8_t entry_n = ash->count > entry_cap ? entry_cap : ash->count;
+    for (uint8_t i = 0; i < entry_n; ++i) {
         if (i) writeChar(out, ',');
         out.print('{');
         wf_u(out, AZARAC_KEY("arrival_time_code"), ash->entries_time[i]);
@@ -407,7 +425,9 @@ bool serializeWeather(const Mt43Data* d, Print& out) {
         qzss_dcr_jma_weather_warning_state_lookup,
         qzss_dcr_jma_weather_warning_state_en_lookup, wx->warning_state, false);
     wk(out, AZARAC_KEY("entries")); out.print('[');
-    for (uint8_t i = 0; i < wx->count; ++i) {
+    const uint8_t entry_cap = static_cast<uint8_t>(sizeof(wx->entries) / sizeof(wx->entries[0]));
+    const uint8_t entry_n = wx->count > entry_cap ? entry_cap : wx->count;
+    for (uint8_t i = 0; i < entry_n; ++i) {
         if (i) writeChar(out, ',');
         const WeatherEntry& e = wx->entries[i];
         out.print('{');
@@ -433,7 +453,9 @@ bool serializeFlood(const Mt43Data* d, Print& out) {
     if (!flood) return false;
     
     wk(out, AZARAC_KEY("entries")); out.print('[');
-    for (uint8_t i = 0; i < flood->count; ++i) {
+    const uint8_t entry_cap = static_cast<uint8_t>(sizeof(flood->entries) / sizeof(flood->entries[0]));
+    const uint8_t entry_n = flood->count > entry_cap ? entry_cap : flood->count;
+    for (uint8_t i = 0; i < entry_n; ++i) {
         if (i) writeChar(out, ',');
         const FloodEntry& e = flood->entries[i];
         out.print('{');
@@ -459,7 +481,9 @@ bool serializeMarine(const Mt43Data* d, Print& out) {
     if (!marine) return false;
     
     wk(out, AZARAC_KEY("entries")); out.print('[');
-    for (uint8_t i = 0; i < marine->count; ++i) {
+    const uint8_t entry_cap = static_cast<uint8_t>(sizeof(marine->entries) / sizeof(marine->entries[0]));
+    const uint8_t entry_n = marine->count > entry_cap ? entry_cap : marine->count;
+    for (uint8_t i = 0; i < entry_n; ++i) {
         if (i) writeChar(out, ',');
         const MarineEntry& e = marine->entries[i];
         out.print('{');

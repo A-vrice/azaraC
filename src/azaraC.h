@@ -5,6 +5,7 @@
 #endif
 
 // Arduino コアが取り込み中に定義するマクロも外へ漏らさないよう、未定義の状態も退避する。
+// .cpp ファイルでは <Arduino.h> を先に include すること（.ino は自動挿入）。
 #if defined(ARDUINO)
 #  pragma push_macro("abs")
 #  pragma push_macro("min")

@@ -270,7 +270,9 @@ void serializeDcx(const Message& m, Print& out) {
         out.print('{');
         if (dec.jalert_prefecture_mode) {
             wk(out, AZARAC_KEY("prefectures")); out.print('[');
-            for (uint8_t i = 0; i < dec.prefecture_count; ++i) {
+            const uint8_t pref_cap = static_cast<uint8_t>(sizeof(dec.prefecture_positions) / sizeof(dec.prefecture_positions[0]));
+            const uint8_t pref_n = dec.prefecture_count > pref_cap ? pref_cap : dec.prefecture_count;
+            for (uint8_t i = 0; i < pref_n; ++i) {
                 if (i) writeChar(out, ',');
                 uint8_t pos = dec.prefecture_positions[i];
                 out.print('{');
@@ -283,7 +285,9 @@ void serializeDcx(const Message& m, Print& out) {
             out.print(']');
         } else {
             wk(out, AZARAC_KEY("cities")); out.print('[');
-            for (uint8_t i = 0; i < dec.city_code_count; ++i) {
+            const uint8_t city_cap = static_cast<uint8_t>(sizeof(dec.city_codes) / sizeof(dec.city_codes[0]));
+            const uint8_t city_n = dec.city_code_count > city_cap ? city_cap : dec.city_code_count;
+            for (uint8_t i = 0; i < city_n; ++i) {
                 if (i) writeChar(out, ',');
                 uint16_t code = dec.city_codes[i];
                 out.print('{');

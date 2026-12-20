@@ -16,9 +16,11 @@
 //   GND     → GND
 // C6 も GPIO4/5、classic ESP32 は GPIO16/17。S3/WROVER 等は配線に合わせて変更する。
 //
-// Wi-Fi 接続や TCP 接続の待機で UART 受信が溢れないよう、loop() は Serial1 の
-// 読み取り・デコード・ローカル出力に専念し、ネットワーク接続と送信は別タスクで行う。
+// Wi-Fi 接続や TCP 接続・Serial 出力の待機で UART 受信が溢れないよう、loop() は Serial1 の
+// 読み取り・デコード・送信待ちキューへの投入に専念し、Serial への JSON エコーと
+// ネットワーク接続・送信は別タスクで行う。
 // 切断中は最大 kTxQueueSize（4）件を送信待ちキューに保持し、再接続後に順次送信する。
+// TCP 送信失敗時は該当メッセージを破棄せず保持し、再接続後に再送する。
 // 受信側で遅延到着が問題になる場合はタイムスタンプ等で判定すること。
 // キュー満杯時は最古の未送信通報を捨てて最新を残す。
 
@@ -26,6 +28,7 @@
 #error "wifi_client uses the ESP32 Arduino core (WiFi.h / Serial1 / FreeRTOS)."
 #endif
 
+#include <atomic>
 #include <azaraC.h>
 #include <WiFi.h>
 #include <freertos/FreeRTOS.h>
@@ -81,6 +84,12 @@ static uint8_t         g_readyQueueStorage[kTxQueueSize];
 static QueueHandle_t   g_freeQueue  = nullptr;
 static QueueHandle_t   g_readyQueue = nullptr;
 
+// loop() が g_serialMutex でブロックされないよう、エラー件数はアトミックカウンタに積み、
+// networkTask 側でまとめて Serial に出力する。
+static std::atomic<uint32_t> g_droppedOldest{0};
+static std::atomic<uint32_t> g_skippedTooLarge{0};
+static std::atomic<uint32_t> g_droppedFull{0};
+
 static void lockSerial() {
     if (g_serialMutex) xSemaphoreTake(g_serialMutex, portMAX_DELAY);
 }
@@ -93,6 +102,21 @@ static void logLine(const __FlashStringHelper* s) {
     lockSerial();
     Serial.println(s);
     unlockSerial();
+}
+
+static void logCounterIfNonZero(const __FlashStringHelper* prefix, std::atomic<uint32_t>& counter) {
+    const uint32_t n = counter.exchange(0, std::memory_order_relaxed);
+    if (n == 0) return;
+    lockSerial();
+    Serial.print(prefix);
+    Serial.println(n);
+    unlockSerial();
+}
+
+static void drainTxCounters() {
+    logCounterIfNonZero(F("[tcp] dropped oldest (TX queue full): "), g_droppedOldest);
+    logCounterIfNonZero(F("[tcp] skipped (JSON exceeds buffer): "), g_skippedTooLarge);
+    logCounterIfNonZero(F("[tcp] dropped (TX queue full): "), g_droppedFull);
 }
 
 // ステータスLED制御（active low）。既定では ESP32C3 Dev Module（DevKitM-1 など、
@@ -192,22 +216,52 @@ static bool sendJsonLine(const TxSlot& slot) {
     return writeAll(&kNewline, 1);
 }
 
-// Wi-Fi 接続・TCP 再接続・送信を担当するタスク。
+static void printJsonLine(const TxSlot& slot) {
+    lockSerial();
+    Serial.write(reinterpret_cast<const uint8_t*>(slot.buf), slot.len);
+    Serial.println();
+    unlockSerial();
+}
+
+// Wi-Fi 接続・TCP 再接続・Serial エコー・送信を担当するタスク。
 // シングルコア（ESP32-C3 / C6）でも動作するようコア固定しない。
 static void networkTask(void* /*pvParameters*/) {
     uint32_t lastWifiAttempt = 0;
     uint32_t lastTcpAttempt  = 0;
     bool     wifiStarted     = false;
+    bool     tcpStarted      = false;
+    bool     hasPending      = false;
+    bool     pendingEchoed   = false;
+    uint8_t  pendingSlotIdx  = 0;
 
     for (;;) {
-        if (WiFi.status() != WL_CONNECTED) {
+        drainTxCounters();
+
+        const bool wifiConnected = (WiFi.status() == WL_CONNECTED);
+        const bool tcpConnected  = wifiConnected && wifiClient.connected();
+
+        // 接続状態に関わらず、キューに入った JSON を Serial へ 1 回だけエコーする
+        if (!hasPending) {
+            const TickType_t waitTicks = tcpConnected ? pdMS_TO_TICKS(50) : 0;
+            if (xQueueReceive(g_readyQueue, &pendingSlotIdx, waitTicks) == pdTRUE) {
+                hasPending = true;
+                pendingEchoed = false;
+            }
+        }
+        if (hasPending && !pendingEchoed) {
+            printJsonLine(g_txSlots[pendingSlotIdx]);
+            pendingEchoed = true;
+        }
+
+        if (!wifiConnected) {
             setStatusLED(false);
             uint32_t now = millis();
             if (!wifiStarted || (now - lastWifiAttempt >= kReconnectIntervalMs)) {
                 const bool firstAttempt = !wifiStarted;
                 wifiStarted = true;
-                lastWifiAttempt = now;
                 connectWiFi(firstAttempt);
+                // connectWiFi() は最大約10秒ブロックするため、完了時刻を基準に再接続間隔を空ける
+                lastWifiAttempt = millis();
             }
             vTaskDelay(pdMS_TO_TICKS(100));
             continue;
@@ -217,24 +271,28 @@ static void networkTask(void* /*pvParameters*/) {
 
         if (!wifiClient.connected()) {
             uint32_t now = millis();
-            if (now - lastTcpAttempt >= kReconnectIntervalMs) {
-                lastTcpAttempt = now;
+            if (!tcpStarted || (now - lastTcpAttempt >= kReconnectIntervalMs)) {
+                tcpStarted = true;
                 connectServer();
+                lastTcpAttempt = millis();
             }
             vTaskDelay(pdMS_TO_TICKS(50));
             continue;
         }
 
-        uint8_t slotIdx = 0;
-        if (xQueueReceive(g_readyQueue, &slotIdx, pdMS_TO_TICKS(50)) == pdTRUE) {
-            if (sendJsonLine(g_txSlots[slotIdx])) {
+        if (hasPending) {
+            if (sendJsonLine(g_txSlots[pendingSlotIdx])) {
                 logLine(F("[tcp] sent"));
+                xQueueSend(g_freeQueue, &pendingSlotIdx, portMAX_DELAY);
+                hasPending = false;
+                pendingEchoed = false;
             } else {
-                // 短い書き込み等でソケットが壊れている場合に備え、必ず切断して次回ループで再接続へ落とす
+                // 短い書き込み等でソケットが壊れている場合に備え、切断してバックオフ後に同じ通報を再送する
                 wifiClient.stop();
-                logLine(F("[tcp] send failed (disconnected)"));
+                tcpStarted = true;
+                lastTcpAttempt = millis();
+                logLine(F("[tcp] send failed (will retry)"));
             }
-            xQueueSend(g_freeQueue, &slotIdx, portMAX_DELAY);
         }
     }
 }
@@ -285,18 +343,13 @@ void loop() {
 
         // 第3引数に UNIX 時刻を渡すと DCR/DCX 電文の「年」が解決する
         if (parser.feed(b, msg, cached_gnss_unix_time)) {
-            lockSerial();
-            azaraC::toJson(msg, Serial);
-            Serial.println();
-            unlockSerial();
-
             uint8_t slotIdx = 0;
             bool gotSlot = (xQueueReceive(g_freeQueue, &slotIdx, 0) == pdTRUE);
             if (!gotSlot) {
                 // 満杯時は最古の未送信通報を捨てて最新を残す（送信中スロットはどちらのキューにもないため競合しない）
                 if (xQueueReceive(g_readyQueue, &slotIdx, 0) == pdTRUE) {
                     gotSlot = true;
-                    logLine(F("[tcp] dropped oldest (TX queue full)"));
+                    g_droppedOldest.fetch_add(1, std::memory_order_relaxed);
                 } else {
                     gotSlot = (xQueueReceive(g_freeQueue, &slotIdx, 0) == pdTRUE);
                 }
@@ -309,10 +362,10 @@ void loop() {
                     xQueueSend(g_readyQueue, &slotIdx, 0);
                 } else {
                     xQueueSend(g_freeQueue, &slotIdx, 0);
-                    logLine(F("[tcp] skipped (JSON exceeds buffer)"));
+                    g_skippedTooLarge.fetch_add(1, std::memory_order_relaxed);
                 }
             } else {
-                logLine(F("[tcp] dropped (TX queue full)"));
+                g_droppedFull.fetch_add(1, std::memory_order_relaxed);
             }
         }
     }

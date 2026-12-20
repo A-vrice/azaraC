@@ -380,6 +380,269 @@ TEST_CASE("JSON well-formedness: MT44 DCX") {
 }
 #endif // AZARAC_ENABLE_DCX_CAMF
 
+namespace {
+
+// JSON 文字列中の `"<key>":[...]` のトップレベル要素数を数える（本テストで生成する配列はフラットか単純なオブジェクト配列）。
+size_t countJsonArrayItems(const std::string& json, const char* key) {
+    const std::string needle = std::string("\"") + key + "\":[";
+    const size_t start = json.find(needle);
+    if (start == std::string::npos) return static_cast<size_t>(-1);
+    size_t i = start + needle.size();
+    if (i >= json.size() || json[i] == ']') return 0;
+    size_t count = 0;
+    int depth = 0;
+    bool in_str = false;
+    bool has_token = false;
+    for (; i < json.size(); ++i) {
+        const char c = json[i];
+        if (in_str) {
+            if (c == '\\' && i + 1 < json.size()) {
+                ++i;
+            } else if (c == '"') {
+                in_str = false;
+            }
+            continue;
+        }
+        if (c == '"') {
+            in_str = true;
+            has_token = true;
+        } else if (c == '{' || c == '[') {
+            ++depth;
+            has_token = true;
+        } else if (c == '}' || c == ']') {
+            if (depth == 0) {
+                if (has_token) ++count;
+                break;
+            }
+            --depth;
+        } else if (c == ',' && depth == 0) {
+            if (has_token) ++count;
+            has_token = false;
+        } else if (c != ' ' && c != '\t' && c != '\r' && c != '\n') {
+            has_token = true;
+        }
+    }
+    return count;
+}
+
+} // namespace
+
+// 手組み Message で count / *_count / aggregated_len に範囲外値を入れても
+// 配列境界を超えず妥当な JSON にクランプされることを検証する（M4 回帰テスト）。
+TEST_CASE("JSON well-formedness: out-of-range counts are clamped") {
+#if (AZARAC_ENABLE_EEW)
+    SUBCASE("MT43 EEW notification_count = 200") {
+        Message m{};
+        m.svid = 186;
+        initMt43As(m, 1);
+        EewData* e = m.getMt43()->getEew();
+        REQUIRE(e != nullptr);
+        e->notification_count = 200;
+        StringPrint sp;
+        internal::JsonSerializer::serialize(m, sp);
+        checkWellFormed(sp.str(), "EEW OOR notification_count");
+        CHECK(countJsonArrayItems(sp.str(), "notifications") == 3);
+    }
+#endif
+#if (AZARAC_ENABLE_HYPOCENTER)
+    SUBCASE("MT43 Hypocenter notification_count = 200") {
+        Message m{};
+        m.svid = 186;
+        initMt43As(m, 2);
+        HypocenterData* h = m.getMt43()->getHypocenter();
+        REQUIRE(h != nullptr);
+        h->notification_count = 200;
+        StringPrint sp;
+        internal::JsonSerializer::serialize(m, sp);
+        checkWellFormed(sp.str(), "Hypocenter OOR notification_count");
+        CHECK(countJsonArrayItems(sp.str(), "notifications") == 3);
+    }
+#endif
+#if (AZARAC_ENABLE_SEISMIC)
+    SUBCASE("MT43 Seismic count = 200") {
+        Message m{};
+        m.svid = 186;
+        initMt43As(m, 3);
+        SeismicData* s = m.getMt43()->getSeismic();
+        REQUIRE(s != nullptr);
+        s->count = 200;
+        StringPrint sp;
+        internal::JsonSerializer::serialize(m, sp);
+        checkWellFormed(sp.str(), "Seismic OOR count");
+        CHECK(countJsonArrayItems(sp.str(), "entries") == 16);
+    }
+#endif
+#if (AZARAC_ENABLE_NANKAI)
+    SUBCASE("MT43 Nankai aggregated_len over capacity and nullptr") {
+        constexpr size_t max_len = static_cast<size_t>(internal::NankaiPageBuffer::MAX_PAGES) *
+                                   internal::NankaiPageBuffer::TEXT_PER_PAGE;
+        std::string buf(max_len + 64, 'A');
+
+        Message m{};
+        m.svid = 186;
+        initMt43As(m, 4);
+        NankaiData* nk = m.getMt43()->getNankai();
+        REQUIRE(nk != nullptr);
+        nk->is_aggregated = true;
+        nk->aggregated_text_ptr = buf.data();
+        nk->aggregated_len = static_cast<uint16_t>(max_len + 64);
+
+        StringPrint sp;
+        internal::JsonSerializer::serialize(m, sp);
+        const std::string& out = sp.str();
+        checkWellFormed(out, "Nankai OOR aggregated_len");
+        const std::string expected = std::string("\"text_utf8\":\"") + std::string(max_len, 'A') + "\"";
+        CHECK(out.find(expected) != std::string::npos);
+
+        nk->aggregated_text_ptr = nullptr;
+        nk->aggregated_len = 200;
+        StringPrint sp_null;
+        internal::JsonSerializer::serialize(m, sp_null);
+        checkWellFormed(sp_null.str(), "Nankai nullptr aggregated_text_ptr");
+        CHECK(sp_null.str().find("\"text_utf8\":\"\"") != std::string::npos);
+    }
+#endif
+#if (AZARAC_ENABLE_TSUNAMI)
+    SUBCASE("MT43 Tsunami notification_count = 200 and count = 200") {
+        Message m{};
+        m.svid = 186;
+        initMt43As(m, 5);
+        TsunamiData* t = m.getMt43()->getTsunami();
+        REQUIRE(t != nullptr);
+        t->notification_count = 200;
+        t->count = 200;
+        StringPrint sp;
+        internal::JsonSerializer::serialize(m, sp);
+        checkWellFormed(sp.str(), "Tsunami OOR counts");
+        CHECK(countJsonArrayItems(sp.str(), "notifications") == 3);
+        CHECK(countJsonArrayItems(sp.str(), "entries") == 5);
+    }
+#endif
+#if (AZARAC_ENABLE_NW_PAC_TSUNAMI)
+    SUBCASE("MT43 NwPacTsunami count = 200") {
+        Message m{};
+        m.svid = 186;
+        initMt43As(m, 6);
+        NwPacTsunamiData* nw = m.getMt43()->getNwPac();
+        REQUIRE(nw != nullptr);
+        nw->count = 200;
+        StringPrint sp;
+        internal::JsonSerializer::serialize(m, sp);
+        checkWellFormed(sp.str(), "NwPacTsunami OOR count");
+        CHECK(countJsonArrayItems(sp.str(), "entries") == 5);
+    }
+#endif
+#if (AZARAC_ENABLE_VOLCANO)
+    SUBCASE("MT43 Volcano lg_count = 200") {
+        Message m{};
+        m.svid = 186;
+        initMt43As(m, 8);
+        VolcanoData* v = m.getMt43()->getVolcano();
+        REQUIRE(v != nullptr);
+        v->lg_count = 200;
+        StringPrint sp;
+        internal::JsonSerializer::serialize(m, sp);
+        checkWellFormed(sp.str(), "Volcano OOR lg_count");
+        CHECK(countJsonArrayItems(sp.str(), "local_govs") == 5);
+    }
+#endif
+#if (AZARAC_ENABLE_ASH_FALL)
+    SUBCASE("MT43 AshFall count = 200") {
+        Message m{};
+        m.svid = 186;
+        initMt43As(m, 9);
+        AshFallData* a = m.getMt43()->getAshFall();
+        REQUIRE(a != nullptr);
+        a->count = 200;
+        StringPrint sp;
+        internal::JsonSerializer::serialize(m, sp);
+        checkWellFormed(sp.str(), "AshFall OOR count");
+        CHECK(countJsonArrayItems(sp.str(), "entries") == 4);
+    }
+#endif
+#if (AZARAC_ENABLE_WEATHER)
+    SUBCASE("MT43 Weather count = 200") {
+        Message m{};
+        m.svid = 186;
+        initMt43As(m, 10);
+        WeatherData* wx = m.getMt43()->getWeather();
+        REQUIRE(wx != nullptr);
+        wx->count = 200;
+        StringPrint sp;
+        internal::JsonSerializer::serialize(m, sp);
+        checkWellFormed(sp.str(), "Weather OOR count");
+        CHECK(countJsonArrayItems(sp.str(), "entries") == 6);
+    }
+#endif
+#if (AZARAC_ENABLE_FLOOD)
+    SUBCASE("MT43 Flood count = 200") {
+        Message m{};
+        m.svid = 186;
+        initMt43As(m, 11);
+        FloodData* f = m.getMt43()->getFlood();
+        REQUIRE(f != nullptr);
+        f->count = 200;
+        StringPrint sp;
+        internal::JsonSerializer::serialize(m, sp);
+        checkWellFormed(sp.str(), "Flood OOR count");
+        CHECK(countJsonArrayItems(sp.str(), "entries") == 3);
+    }
+#endif
+#if (AZARAC_ENABLE_MARINE)
+    SUBCASE("MT43 Marine count = 200") {
+        Message m{};
+        m.svid = 186;
+        initMt43As(m, 14);
+        MarineData* mr = m.getMt43()->getMarine();
+        REQUIRE(mr != nullptr);
+        mr->count = 200;
+        StringPrint sp;
+        internal::JsonSerializer::serialize(m, sp);
+        checkWellFormed(sp.str(), "Marine OOR count");
+        CHECK(countJsonArrayItems(sp.str(), "entries") == 8);
+    }
+#endif
+#if (AZARAC_ENABLE_DCX_CAMF)
+    SUBCASE("MT44 JAlert prefecture_count = 200") {
+        Message jm{};
+        jm.svid = 193;
+        jm.crc24 = 0xABCDEF;
+        jm.msg_type = 44;
+        jm.initPayload<Mt44Data>();
+        Mt44Data* j = jm.getMt44();
+        REQUIRE(j != nullptr);
+        j->service_kind = Mt44ServiceKind::JAlert;
+        j->is_null_message = false;
+        j->ex_kind = ExtendedKind::JAlert;
+        j->mt44_decoded.jalert_prefecture_mode = true;
+        j->mt44_decoded.prefecture_count = 200;
+        StringPrint jsp;
+        internal::JsonSerializer::serialize(jm, jsp);
+        checkWellFormed(jsp.str(), "MT44 JAlert OOR prefecture_count");
+        CHECK(countJsonArrayItems(jsp.str(), "prefectures") == 47);
+    }
+
+    SUBCASE("MT44 JAlert city_code_count = 200") {
+        Message jm{};
+        jm.svid = 193;
+        jm.crc24 = 0xABCDEF;
+        jm.msg_type = 44;
+        jm.initPayload<Mt44Data>();
+        Mt44Data* j = jm.getMt44();
+        REQUIRE(j != nullptr);
+        j->service_kind = Mt44ServiceKind::JAlert;
+        j->is_null_message = false;
+        j->ex_kind = ExtendedKind::JAlert;
+        j->mt44_decoded.jalert_prefecture_mode = false;
+        j->mt44_decoded.city_code_count = 200;
+        StringPrint jsp;
+        internal::JsonSerializer::serialize(jm, jsp);
+        checkWellFormed(jsp.str(), "MT44 JAlert OOR city_code_count");
+        CHECK(countJsonArrayItems(jsp.str(), "cities") == 4);
+    }
+#endif
+}
+
 // 検査器自体の検証: 不正な JSON を検出できること（無いと「常に true を返す検査器」で上のテストが無意味になる）。
 TEST_CASE("JSON well-formedness: the checker rejects malformed input") {
     const char* bad[] = {
