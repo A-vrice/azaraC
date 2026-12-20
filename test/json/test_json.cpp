@@ -2265,7 +2265,7 @@ TEST_CASE("JSON v3: schema revision invariants (is_test, unsupported_category, a
         CHECK(hasField(ser(m), "\"is_test\":null"));
         // ex_vn directly under data for LAlertOrLocal
         CHECK(hasField(ser(m), "\"ex_vn\":1"));
-        CHECK(has(ser(m), ",\"ex_vn\":1,\"sd_sdmt\""));
+        CHECK(has(ser(m), ",\"ex_vn\":1,\"sd_sdmt\":"));
     }
     // 5. MT=44 OutsideJapan ex_vn directly under data
     {
@@ -2278,7 +2278,7 @@ TEST_CASE("JSON v3: schema revision invariants (is_test, unsupported_category, a
         d->ex_kind = ExtendedKind::OutsideJapan;
         d->ex.ex_outside.vn = 2;
         CHECK(hasField(ser(m), "\"ex_vn\":2"));
-        CHECK(has(ser(m), ",\"ex_vn\":2,\"sd_sdmt\""));
+        CHECK(has(ser(m), ",\"ex_vn\":2,\"sd_sdmt\":"));
     }
 #endif
 }

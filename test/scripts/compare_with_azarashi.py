@@ -176,8 +176,9 @@ def bounds_diffs(record: dict | None, azarac_msg: dict) -> list[dict]:
         rng = height.get('range') or {}
         exp = [rng.get('lower') if 'range' in height else None,
                rng.get('upper') if 'range' in height else None]
+        missing_keys = [k for k in ('height_lower_m', 'height_upper_m') if k not in e]
         got = [e.get('height_lower_m'), e.get('height_upper_m')]
-        if not _num_eq(exp[0], got[0]) or not _num_eq(exp[1], got[1]):
+        if missing_keys or not _num_eq(exp[0], got[0]) or not _num_eq(exp[1], got[1]):
             diffs.append({
                 'field': (f'azarashi.data.forecasts[{i}].height.range'
                           f' vs azarac.data.entries[{i}].height_lower_m/height_upper_m'),
