@@ -40,7 +40,18 @@ if (parser.getNankaiProgress(key, progress)) {
 
 ### JSON スキーマ
 
-`toJson()` の出力は MT=43・44 ともに `schema_version: 3` になります。津波（MT=43）の `data` に `notifications` 配列が追加され、通知がない場合も空配列を出力します。厳密に検証する読み手は、従来の出力を版2、新しい出力を版3として扱ってください。構造は [JSON出力仕様](json-formats.md) を参照してください。
+`toJson()` の出力はMT=43とMT=44の両方で `schema_version: 3` になります。厳密に検証する読み手は、従来の出力を版2、新しい出力を版3として区別してください。主な変更点は次のとおりです。全体の構造は [JSON出力仕様](json-formats.md) を参照してください。
+
+- 津波の `data` に `notifications` 配列を追加しました。通知がない場合も空配列を出力します。
+- ルート直下に `is_test` を追加しました。MT=43は `report_classification` が `7` なら `true`、`1..3` なら `false`、未知値や予約値は `null` です。MT=44は `dcx_type` が `"NULL"` なら `null`、`a1` が `0` なら `true`、`1..3` なら `false`、未知値は `null` です。`invalid_mt43` / `invalid_mt44` / `unsupported_msg_type` では省略します。
+- `unsupported_category` の `note` を `data` 内からルート直下へ移動しました。出力は `"data":{},"note":"unsupported_category"` です。下流のパーサは `msg_type` より先に `"note" in msg` を確認してエラー枝を分離してください。
+- `crc24` は下位24bitのみを6桁の大文字16進数で出力する契約に明確化しました。上位8bitは切り捨てます。
+- 津波と北西太平洋津波の `height_lower` / `height_upper` を `height_lower_m` / `height_upper_m` に改名し、`arrival_status` を常時出力に変更しました。到着時刻を正常に解決できたときは `arrival_status: null` が出力されます。
+- 震源と台風の `lat_deg` / `lon_deg` を `lat_d` / `lon_d` に改名しました。MT=44の楕円が持つ `lat_deg` / `lon_deg` は変更していません。
+- 南海トラフの `truncated` とMT=44の `additional_area.head_to_area` を数値ではなくJSONのbool型に変更しました。南海トラフの集約時は本文長が0でも `text_hex[]` へフォールバックせず `text_utf8: ""` を出力します。
+- MT=44の `a1_msg_type` を生値の `a1` と文字列の `a1_msg_type_label` に分離し、重複していた `target_area_code` を削除しました。
+- `jalert_target.prefectures[].position` を `code` に改名し、拡張部の `ex_vn` は種別を問わず `data.ex_vn` 直下へ統一しました。
+- MT=44の `NullMessage` では `a1` が `0`、`a1_msg_type_label` が `"Test"` のまま出力されます。実警報の判定では `a1 == 0` 単独で試験扱いせず、`!note && dcx_type !== "NULL" && is_test === false` を前提に `a1 in {1, 2}` を発報、`a1 == 3` を解除報として扱ってください。
 
 ### 非 AVR の Parser RAM
 
