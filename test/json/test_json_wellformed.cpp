@@ -170,8 +170,8 @@ TEST_CASE("JSON well-formedness: every MT43 category") {
     }
 }
 
-// 未対応カテゴリ（switch の default）は `"note":"unsupported_category"` を last=true で書く。
-// last を落とすと `{"note":"unsupported_category",}` の末尾カンマになり JSON として不正になる。
+// 未対応カテゴリ（switch の default）は空の `data:{}` を閉じた直後のルートに `"note":"unsupported_category"` を last=true で書く。
+// last を落とすと `"note":"unsupported_category",}` の末尾カンマになり JSON として不正になる。
 // 既存の has() 部分一致テスト（test_json.cpp）はこの壊れ方を検出できない。
 TEST_CASE("JSON well-formedness: unsupported MT43 category") {
     Message m{};
@@ -188,7 +188,7 @@ TEST_CASE("JSON well-formedness: unsupported MT43 category") {
     StringPrint sp;
     internal::JsonSerializer::serialize(m, sp);
     const std::string& s = sp.str();
-    CHECK(s.find("\"note\":\"unsupported_category\"") != std::string::npos);
+    CHECK(s.find("\"data\":{},\"note\":\"unsupported_category\"}") != std::string::npos);
     checkWellFormed(s, "MT43 unsupported category");
 }
 

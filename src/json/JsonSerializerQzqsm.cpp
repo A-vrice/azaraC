@@ -54,10 +54,10 @@ static void writeHeightBounds(Print& out, uint16_t code, bool nwpac) {
         }
     }
     // どちらの呼び出し元でも後ろに region が続くので、常にカンマを打つ（last=false）。
-    if (lower) wf_deg(out, AZARAC_KEY("height_lower"), 10, lower, /*last=*/false);
-    else       { wk(out, AZARAC_KEY("height_lower")); writeRaw(out, AZARAC_KEY("null")); writeChar(out, ','); }
-    if (upper) wf_deg(out, AZARAC_KEY("height_upper"), 10, upper, /*last=*/false);
-    else       { wk(out, AZARAC_KEY("height_upper")); writeRaw(out, AZARAC_KEY("null")); writeChar(out, ','); }
+    if (lower) wf_deg(out, AZARAC_KEY("height_lower_m"), 10, lower, /*last=*/false);
+    else       { wk(out, AZARAC_KEY("height_lower_m")); writeRaw(out, AZARAC_KEY("null")); writeChar(out, ','); }
+    if (upper) wf_deg(out, AZARAC_KEY("height_upper_m"), 10, upper, /*last=*/false);
+    else       { wk(out, AZARAC_KEY("height_upper_m")); writeRaw(out, AZARAC_KEY("null")); writeChar(out, ','); }
 }
 #endif  // AZARAC_ENABLE_TSUNAMI || AZARAC_ENABLE_NW_PAC_TSUNAMI
 
@@ -207,12 +207,17 @@ bool serializeNankai(const Mt43Data* d, Print& out) {
         qzss_dcr_jma_information_serial_code_lookup(nankai->info_code));
     
     // 集約済みテキストがあればそれ、なければページ単位の情報 + hex
-    if (nankai->is_aggregated && nankai->aggregated_len > 0) {
-        wf_u(out, AZARAC_KEY("truncated"), nankai->truncated ? 1u : 0u);
+    if (nankai->is_aggregated) {
+        wf_b(out, AZARAC_KEY("truncated"), nankai->truncated);
         wf_u(out, AZARAC_KEY("page"), nankai->page);
         wf_u(out, AZARAC_KEY("total_page"), nankai->total_page);
         wk(out, AZARAC_KEY("text_utf8"));
-        writeStrUtf8(out, std::string_view(nankai->aggregated_text_ptr, nankai->aggregated_len));
+        if (nankai->aggregated_len > 0 && nankai->aggregated_text_ptr) {
+            writeStrUtf8(out, std::string_view(nankai->aggregated_text_ptr, nankai->aggregated_len));
+        } else {
+            // 集約済みスキーマと単ページスキーマを排他に保つため text_hex[] へフォールバックしない
+            writeRaw(out, AZARAC_KEY("\"\""));
+        }
     } else {
         wf_u(out, AZARAC_KEY("page"), nankai->page);
         wf_u(out, AZARAC_KEY("total_page"), nankai->total_page);
@@ -260,6 +265,7 @@ bool serializeTsunami(const Mt43Data* d, Print& out) {
             wf_s(out, AZARAC_KEY("arrival_status"), st);
             wk(out, AZARAC_KEY("arrival_time")); writeRaw(out, AZARAC_KEY("null")); writeChar(out, ',');
         } else {
+            wk(out, AZARAC_KEY("arrival_status")); writeRaw(out, AZARAC_KEY("null")); writeChar(out, ',');
             writeDHM(out, AZARAC_KEY("arrival_time"), e.arrival_time);
         }
         wf_u(out, AZARAC_KEY("height"),           e.height_code);
@@ -299,6 +305,7 @@ bool serializeNwPacTsu(const Mt43Data* d, Print& out) {
             wf_s(out, AZARAC_KEY("arrival_status"), st);
             wk(out, AZARAC_KEY("arrival_time")); writeRaw(out, AZARAC_KEY("null")); writeChar(out, ',');
         } else {
+            wk(out, AZARAC_KEY("arrival_status")); writeRaw(out, AZARAC_KEY("null")); writeChar(out, ',');
             writeDHM(out, AZARAC_KEY("arrival_time"), e.arrival_time);
         }
         wf_u(out, AZARAC_KEY("height"),           e.height_code);

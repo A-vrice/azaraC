@@ -310,21 +310,21 @@ TEST_CASE("JSON Serialization: MT=44 DCX J-Alert") {
     CHECK(hasField(s, "\"ex8_area_type\":0"));
     CHECK(has(s, "\"jalert_target\":{"));
 #if (AZARAC_LANG_JA) || (AZARAC_LANG_EN)
-    CHECK(has(s, std::string("\"prefectures\":[{\"position\":47,\"label\":\"")
+    CHECK(has(s, std::string("\"prefectures\":[{\"code\":47,\"label\":\"")
                              + LBL("沖縄県", "Okinawa Prefecture") + "\""));
 #else
-    CHECK(hasField(s, "\"prefectures\":[{\"position\":47,\"label\":null}"));
-    CHECK(hasField(s, "\"position\":46,\"label\":null"));
-    CHECK(hasField(s, "\"position\":45,\"label\":null"));
+    CHECK(hasField(s, "\"prefectures\":[{\"code\":47,\"label\":null}"));
+    CHECK(hasField(s, "\"code\":46,\"label\":null"));
+    CHECK(hasField(s, "\"code\":45,\"label\":null"));
     CHECK(s.find("\"label\":\"") == std::string::npos);
 #endif
-    CHECK(hasField(s, "\"position\":46"));
-    CHECK(hasField(s, "\"position\":45"));
+    CHECK(hasField(s, "\"code\":46"));
+    CHECK(hasField(s, "\"code\":45"));
     CHECK(s.find("prefecture_mode") == std::string::npos);
     CHECK(s.find("prefecture_positions") == std::string::npos);
     CHECK(s.find("prefecture_labels") == std::string::npos);
     // array の閉じ括弧の直後にカンマ、その後に ex_vn（無いと不正 JSON）
-    CHECK(s.find("],\"ex_vn\"") != std::string::npos);
+    CHECK(s.find("},\"ex_vn\"") != std::string::npos);
     CHECK(s.find("]\"ex_vn\"") == std::string::npos);
 }
 
@@ -360,7 +360,7 @@ TEST_CASE("JSON Serialization: MT=44 DCX Local Government") {
     CHECK(hasField(s, "\"a3_provider\":4"));
     CHECK(hasField(s, "\"ex1_target_area\":1100"));
     CHECK(has(s, "\"additional_area\":{"));
-    CHECK(hasField(s, "\"head_to_area\":1"));
+    CHECK(hasField(s, "\"head_to_area\":true"));
 }
 
 TEST_CASE("JSON Serialization: MT=44 DCX classification (outside/null/unknown)") {
@@ -718,23 +718,23 @@ TEST_CASE("JSON Serialization: MT=43 Tsunami") {
     CHECK(hasField(s, "\"height\":4"));
     CHECK(hasLabel(s, "height_label", LBL("5m", "5 m")));
     // 高さコードは範囲（下端は開・上端は閉）。境界は azarashi の PROFILES と同じ m 単位。
-    CHECK(hasField(s, "\"height_lower\":3.0,\"height_upper\":5.0"));
-    CHECK(hasField(s, "\"height_lower\":0.2,\"height_upper\":1.0"));
+    CHECK(hasField(s, "\"height_lower_m\":3.0,\"height_upper_m\":5.0"));
+    CHECK(hasField(s, "\"height_lower_m\":0.2,\"height_upper_m\":1.0"));
     // 片側だけ無い区分と、境界を持たないセンチネル
-    CHECK(hasField(s, "\"height_lower\":null,\"height_upper\":0.2"));
-    CHECK(hasField(s, "\"height_lower\":null,\"height_upper\":null"));
+    CHECK(hasField(s, "\"height_lower_m\":null,\"height_upper_m\":0.2"));
+    CHECK(hasField(s, "\"height_lower_m\":null,\"height_upper_m\":null"));
 }
 
 // 高さコード → 境界の全数。コードごとに 1 通組んで区分の取り違えを落とす（境界は 10 分の 1 m の整数を wf_deg で出すので、値の対応が崩れるとここで落ちる）。
 TEST_CASE("JSON Serialization: MT=43 Tsunami height bounds (全コード)") {
     static const struct { uint16_t code; const char* bounds; } cases[] = {
-        {1,  "\"height_lower\":null,\"height_upper\":0.2"},   // h < 0.2
-        {2,  "\"height_lower\":0.2,\"height_upper\":1.0"},
-        {3,  "\"height_lower\":1.0,\"height_upper\":3.0"},
-        {4,  "\"height_lower\":3.0,\"height_upper\":5.0"},
-        {5,  "\"height_lower\":5.0,\"height_upper\":10.0"},
-        {6,  "\"height_lower\":10.0,\"height_upper\":null"},
-        {13, "\"height_lower\":null,\"height_upper\":null"},  // 該当情報なし
+        {1,  "\"height_lower_m\":null,\"height_upper_m\":0.2"},   // h < 0.2
+        {2,  "\"height_lower_m\":0.2,\"height_upper_m\":1.0"},
+        {3,  "\"height_lower_m\":1.0,\"height_upper_m\":3.0"},
+        {4,  "\"height_lower_m\":3.0,\"height_upper_m\":5.0"},
+        {5,  "\"height_lower_m\":5.0,\"height_upper_m\":10.0"},
+        {6,  "\"height_lower_m\":10.0,\"height_upper_m\":null"},
+        {13, "\"height_lower_m\":null,\"height_upper_m\":null"},  // 該当情報なし
     };
     for (const auto& c : cases) {
         Message m{};
@@ -819,8 +819,8 @@ TEST_CASE("JSON Serialization: MT=43 NW Pacific Tsunami") {
     CHECK(has(s, "\"entries\":["));
     CHECK(hasField(s, "\"height_label\":\"3m~5m\""));
     // 北西太平洋も同じキー・同じ m 単位で境界を出す（508 は上端なし）
-    CHECK(hasField(s, "\"height_lower\":3.0,\"height_upper\":5.0"));
-    CHECK(hasField(s, "\"height_lower\":10.0,\"height_upper\":null"));
+    CHECK(hasField(s, "\"height_lower_m\":3.0,\"height_upper_m\":5.0"));
+    CHECK(hasField(s, "\"height_lower_m\":10.0,\"height_upper_m\":null"));
     // coastal_region_en の疎キーテーブル（code 1 → Ust-Kamchatsk）
     CHECK(hasField(s, "\"region\":1,\"region_label\":\"Ust-Kamchatsk (East Coasts of Kamchatka Peninsula)\""));
 }
@@ -871,17 +871,17 @@ TEST_CASE("JSON Serialization: MT=43 NW Pacific Tsunami 表に無い高さコー
 
     StringPrint sp;
     internal::JsonSerializer::serialize(m, sp);
-    CHECK(hasField(sp.str(), "\"height_lower\":null,\"height_upper\":null"));
+    CHECK(hasField(sp.str(), "\"height_lower_m\":null,\"height_upper_m\":null"));
 }
 
 // 北西太平洋も全コード（508 は上端なし）。
 TEST_CASE("JSON Serialization: MT=43 NW Pacific Tsunami height bounds (全コード)") {
     static const struct { uint16_t code; const char* bounds; } cases[] = {
-        {1,   "\"height_lower\":0.3,\"height_upper\":1.0"},
-        {2,   "\"height_lower\":1.0,\"height_upper\":3.0"},
-        {3,   "\"height_lower\":3.0,\"height_upper\":5.0"},
-        {4,   "\"height_lower\":5.0,\"height_upper\":10.0"},
-        {508, "\"height_lower\":10.0,\"height_upper\":null"},  // 10m 超
+        {1,   "\"height_lower_m\":0.3,\"height_upper_m\":1.0"},
+        {2,   "\"height_lower_m\":1.0,\"height_upper_m\":3.0"},
+        {3,   "\"height_lower_m\":3.0,\"height_upper_m\":5.0"},
+        {4,   "\"height_lower_m\":5.0,\"height_upper_m\":10.0"},
+        {508, "\"height_lower_m\":10.0,\"height_upper_m\":null"},  // 10m 超
     };
     for (const auto& c : cases) {
         Message m{};
@@ -1082,8 +1082,8 @@ TEST_CASE("JSON Serialization: MT=43 Typhoon") {
     CHECK(hasLabel(s, "disaster_category_label", LBL("台風", "Typhoon")));
     CHECK(has(s, "\"data\":{"));
     // writeLatLon の全フィールドを固定する（座標が 0 になっても気づけるように）。
-    CHECK(has(s, "\"coords\":{\"lat_ns\":0,\"lat_deg\":25,\"lat_min\":0,\"lat_sec\":0,"
-                 "\"lon_ew\":0,\"lon_deg\":130,\"lon_min\":0,\"lon_sec\":0}"));
+    CHECK(has(s, "\"coords\":{\"lat_ns\":0,\"lat_d\":25,\"lat_min\":0,\"lat_sec\":0,"
+                 "\"lon_ew\":0,\"lon_d\":130,\"lon_min\":0,\"lon_sec\":0}"));
     CHECK(hasField(s, "\"number\":21"));
     CHECK(hasLabel(s, "number_label", LBL("21号", "No. 21")));
     CHECK(hasField(s, "\"scale\":3"));
@@ -1496,7 +1496,7 @@ TEST_CASE("JSON Serialization: Nankai aggregated text_utf8 output") {
     CHECK(s.find("\"text_hex\"") == std::string::npos);
     CHECK(has(s, aggregated));
     // truncated は既定 false。集約済みでも打ち切られていなければ 0。
-    CHECK(hasField(s, "\"truncated\":0"));
+    CHECK(hasField(s, "\"truncated\":false"));
 }
 #endif // AZARAC_ENABLE_NANKAI
 
@@ -1627,7 +1627,7 @@ TEST_CASE("JSON v3: header and data layout") {
         internal::JsonSerializer::serialize(m, sp);
         const auto& s = sp.str();
 
-        CHECK(s.rfind("{\"schema_version\":3,\"svid\":186,\"msg_type\":43,\"crc24\":\"0x00A6C5B8\",", 0) == 0);
+        CHECK(s.rfind("{\"schema_version\":3,\"svid\":186,\"msg_type\":43,\"crc24\":\"0xA6C5B8\",", 0) == 0);
         CHECK(has(s, "\"data\":{\"warning_code\""));
         // メタ情報は data より前（ルート）にある
         CHECK(s.find("\"version\":1") < s.find("\"data\":{"));
@@ -1660,7 +1660,7 @@ TEST_CASE("JSON v3: header and data layout") {
         internal::JsonSerializer::serialize(m, sp);
         const auto& s = sp.str();
 
-        CHECK(s.rfind("{\"schema_version\":3,\"svid\":193,\"msg_type\":44,\"crc24\":\"0x00074DAD\",\"data\":{\"dcx_type\":\"J_ALERT\",", 0) == 0);
+        CHECK(s.rfind("{\"schema_version\":3,\"svid\":193,\"msg_type\":44,\"crc24\":\"0x074DAD\",\"is_test\":true,\"data\":{\"dcx_type\":\"J_ALERT\",", 0) == 0);
         // data の中身: dcx_type が先頭、sd_sdmt/sd_sdm が最後
         CHECK(s.find("\"sd_sdmt\"") > s.find("\"data\":{"));
         CHECK(s.find("\"sd_sdm\"") > s.find("\"data\":{"));
@@ -1748,7 +1748,7 @@ TEST_CASE("JSON: arrival sentinel status") {
         StringPrint sp;
         internal::JsonSerializer::serialize(m, sp);
         const std::string s = sp.str();
-        CHECK(s.find("\"arrival_status\"") == std::string::npos);
+        CHECK(hasField(s, "\"arrival_status\":null"));
         CHECK(has(s, "\"arrival_time\":{\"month\":0,\"day\":0,\"hour\":7,\"min\":40,\"unix\":null}"));
     }
 #endif // AZARAC_ENABLE_TSUNAMI
@@ -1861,12 +1861,12 @@ TEST_CASE("JSON: J-Alert objects") {
 
     {
         const std::string s = jalertJson(true);
-        // position は JIS 都道府県コード（1 始まり）
+        // code は JIS 都道府県コード（1 始まり）
 #if (AZARAC_LANG_JA) || (AZARAC_LANG_EN)
-        CHECK(has(s, std::string("\"prefectures\":[{\"position\":47,\"label\":\"")
+        CHECK(has(s, std::string("\"prefectures\":[{\"code\":47,\"label\":\"")
                                  + LBL("沖縄県", "Okinawa Prefecture") + "\"}]"));
 #else
-        CHECK(hasField(s, "\"prefectures\":[{\"position\":47,\"label\":null}]"));
+        CHECK(hasField(s, "\"prefectures\":[{\"code\":47,\"label\":null}]"));
         CHECK(s.find("\"label\":\"") == std::string::npos);
 #endif
         CHECK(s.find("prefecture_labels") == std::string::npos);
@@ -2059,8 +2059,9 @@ TEST_CASE("JSON: QZQSM multi-element arrays, EEW multi-byte regions, and 23:59 a
         nk->total_page = 1;
         nk->text[0] = 'A';
         const std::string s = serializeMsg(m);
-        CHECK(has(s, "\"text_hex\":["));
-        CHECK(s.find("\"text_utf8\"") == std::string::npos);
+        CHECK(hasField(s, "\"truncated\":false"));
+        CHECK(hasField(s, "\"text_utf8\":\"\""));
+        CHECK(s.find("\"text_hex\"") == std::string::npos);
     }
 #endif
 
@@ -2160,6 +2161,53 @@ TEST_CASE("JSON: QZQSM multi-element arrays, EEW multi-byte regions, and 23:59 a
         CHECK(has(s, "\"region\":101,"));
         CHECK(has(s, "\"region\":102,"));
         CHECK(s.find("\"region\":0,") == std::string::npos);
+    }
+#endif
+}
+
+TEST_CASE("JSON v3: schema revision invariants (is_test, unsupported_category, a1 pair)") {
+    auto ser = [](const Message& m) {
+        StringPrint sp;
+        internal::JsonSerializer::serialize(m, sp);
+        return sp.str();
+    };
+    // 1. MT=43 unsupported_category: note is at root after empty data object
+    {
+        Message m{};
+        m.valid = true; m.svid = 184; m.msg_type = 43; m.crc24 = 0x123456;
+        initMt43As(m, 7); // undefined category
+        m.getMt43()->report_classification = 2;
+        const std::string s = ser(m);
+        CHECK(has(s, "\"crc24\":\"0x123456\""));
+        CHECK(hasField(s, "\"is_test\":false"));
+        CHECK(has(s, "\"data\":{},\"note\":\"unsupported_category\""));
+    }
+    // 2. MT=43 unknown report_classification -> is_test: null (fail-open prevention)
+    {
+        Message m{};
+        m.valid = true; m.svid = 184; m.msg_type = 43;
+        initMt43As(m, 7);
+        m.getMt43()->report_classification = 4; // reserved/unknown
+        const std::string s = ser(m);
+        CHECK(hasField(s, "\"is_test\":null"));
+    }
+#if (AZARAC_ENABLE_DCX_CAMF)
+    // 3. MT=44 NullMessage with a1=0 or manual a1=1 -> is_test: null (dcx_type takes precedence)
+    {
+        Message m{};
+        m.valid = true; m.svid = 184; m.msg_type = 44;
+        initMt44(m);
+        Mt44Data* d = m.getMt44();
+        REQUIRE(d != nullptr);
+        d->service_kind = Mt44ServiceKind::NullMessage;
+        d->camf.a1 = 0;
+        const std::string s0 = ser(m);
+        CHECK(hasField(s0, "\"is_test\":null"));
+        CHECK(hasField(s0, "\"a1\":0"));
+        CHECK(hasField(s0, "\"a1_msg_type_label\":\"Test\""));
+        d->camf.a1 = 1;
+        const std::string s1 = ser(m);
+        CHECK(hasField(s1, "\"is_test\":null"));
     }
 #endif
 }

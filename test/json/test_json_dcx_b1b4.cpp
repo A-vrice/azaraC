@@ -316,7 +316,7 @@ TEST_CASE("JSON DCX additional area fields") {
     internal::JsonSerializer::serialize(m, sp);
     const auto& s = sp.str();
 
-    CHECK(has(s, "\"additional_area\":{\"head_to_area\":1,\"ellipse\":{"
+    CHECK(has(s, "\"additional_area\":{\"head_to_area\":true,\"ellipse\":{"
                  "\"lat_deg\":35.000000,\"lon_deg\":140.000000,"
                  "\"semi_major_km\":10.933,\"semi_minor_km\":5.979,"
                  "\"azimuth_deg\":45.000000}}"));
@@ -363,7 +363,7 @@ TEST_CASE("JSON DCX EX1 city codes with labels") {
     CHECK(s.find("city_codes") == std::string::npos);
     CHECK(s.find("city_labels") == std::string::npos);
     // array の閉じ括弧の後にカンマ、その後に ex_vn（無いと不正 JSON）
-    CHECK(s.find("],\"ex_vn\"") != std::string::npos);
+    CHECK(s.find("},\"ex_vn\"") != std::string::npos);
     CHECK(s.find("]\"ex_vn\"") == std::string::npos);
 }
 

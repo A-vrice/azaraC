@@ -15,13 +15,13 @@ azaraCの `JsonSerializer`（C++ / `Print&`）が出力するJSONと、基本的
 直下の構造はMTによって変わる。本文（電文の内容）は常に `data` の中に入る。
 
 ```json
-{"schema_version":3,"svid":186,"msg_type":43,"crc24":"0x00F92C3F",
- "report_classification":1,"report_classification_label":"最優先",
+{"schema_version":3,"svid":186,"msg_type":43,"crc24":"0xF92C3F",
+ "report_classification":1,"report_classification_label":"最優先","is_test":false,
  "disaster_category":5,"disaster_category_label":"津波",
  "information_type":0,"information_type_label":"発表",
  "version":1,"report_time":{…},"data":{…}}
 
-{"schema_version":3,"svid":184,"msg_type":44,"crc24":"0x00074DAD","data":{…}}
+{"schema_version":3,"svid":184,"msg_type":44,"crc24":"0x074DAD","is_test":true,"data":{…}}
 ```
 
 デコードに失敗した場合の `note` は以下の通り。
@@ -31,7 +31,7 @@ azaraCの `JsonSerializer`（C++ / `Print&`）が出力するJSONと、基本的
 | `invalid_mt43` | MT=43として解析に失敗 |
 | `invalid_mt44` | MT=44として解析に失敗 |
 | `unsupported_msg_type` | MTが43/44ではない、または当該型のシリアライザがビルド無効（例: `AZARAC_ENABLE_DCX_CAMF=0` のMT=44）。`crc24`フィールドの直後に`note`を出力しそれ以降のフィールドは出力なし。 |
-| `unsupported_category`| 引き受けるシリアライザが無いカテゴリ（規格に無い7/13や、そのカテゴリの `AZARAC_ENABLE_*` が無効なビルド）の `Mt43Data` を直列化した場合。MT=43のメタ情報を出力するが`"data":{"note":"unsupported_category"}`となる。受信電文の復号では無効カテゴリは拒否される（`feed()` は `false`、`payload_type` は `Empty`）ので、このnoteは出ない |
+| `unsupported_category`| 引き受けるシリアライザが無いカテゴリ（規格に無い7/13や、そのカテゴリの `AZARAC_ENABLE_*` が無効なビルド）の `Mt43Data` を直列化した場合。MT=43のメタ情報を出力したうえで`"data":{},"note":"unsupported_category"`（ルート直下）となる。受信電文の復号では無効カテゴリは拒否される（`feed()` は `false`、`payload_type` は `Empty`）ので、このnoteは出ない |
 
 ### 1.1 共通ヘッダ
 
@@ -40,12 +40,13 @@ azaraCの `JsonSerializer`（C++ / `Print&`）が出力するJSONと、基本的
 | `schema_version` | int | 常に3 |
 | `svid` | int | QZSS L1S PRN。`NmeaFramer` は受理したSatellite IDを `\| 0x80` で正規化（53→181, 54→182, 55–63→183–191）。64–99は6bit外なので拒否し、0–52は通すがPRN 128–180で契約外。`UbxFramer` は `ublox_qzss_svid_prn_map` で変換（1–4→183–186、7→189）し、表に無い `svId` は入力値のまま通す |
 | `msg_type` | int | 43 / 44 |
-| `crc24` | str | `"0x00F92C3F"`。azarashiの出力には無い |
-| `data` | obj | 本文（§1.2 / §1.3）。失敗時は代わりに `note` |
-| `note` | str | `invalid_mt43` / `invalid_mt44` / `unsupported_category` / `unsupported_msg_type`（`unsupported_category` のみ `data` の中） |
+| `crc24` | str | `"0xF92C3F"`（24-bit 値を 6 桁大文字 16 進で出力。上位 8 bit はマスクして切り捨て）。azarashiの出力には無い |
+| `is_test` | bool\|null | MT=43 は `report_classification == 7` で `true`、`1/2/3` で `false`、未知/予約値は `null`。MT=44 は `dcx_type == "NULL"` で `null`、`a1 == 0` で `true`、`1/2/3` で `false`、未知値は `null`。`invalid_mt43` / `invalid_mt44` / `unsupported_msg_type` では省略（`unsupported_category` は出力）。下流は `msg_type` より先に `"note" in msg` でエラー枝を分離すること |
+| `data` | obj | 本文（§1.2 / §1.3）。`invalid_*` / `unsupported_msg_type` では省略、`unsupported_category` では `{}` |
+| `note` | str | `invalid_mt43` / `invalid_mt44` / `unsupported_category` / `unsupported_msg_type`（いずれもルート直下） |
 
 MT=43はこれに加えてDCRの報告ヘッダをルートに持つ: `report_classification`(+`_label`) / `disaster_category`(+`_label`) / `information_type`(+`_label`) / `version` / `report_time{month,day,hour,min,unix}`
-MT=44のルートは `crc24` までで、Aフィールド・拡張部・`sd_sdmt` / `sd_sdm` はすべて `data` の中。
+MT=44のルートは `crc24` と `is_test` までで、Aフィールド・拡張部・`sd_sdmt` / `sd_sdm` はすべて `data` の中。
 `svid` と `msg_type` のみラベルを持たない。
 
 ### 1.2 MT=43の `data`（カテゴリ別）
@@ -56,10 +57,10 @@ MT=44のルートは `crc24` までで、Aフィールド・拡張部・`sd_sdmt
 | カテゴリ | ラベル | `data` のキー |
 |---|---|---|
 | 1 | 緊急地震速報 | `long_period_lower/upper`(+`_label`), `notifications[]{code,label}`, `quake_time`, `depth`(+`_label`), `magnitude`(+`_label`), `epicenter`(+`_label`), `intensity_lower/upper`(+`_label`), `regions[]{code,label}` |
-| 2 | 震源 | `coords{lat_ns,lat_deg,lat_min,lat_sec,lon_ew,lon_deg,lon_min,lon_sec}`, `depth`(+`_label`), `magnitude`(+`_label`), `epicenter`(+`_label`), `notifications[]`, `quake_time` |
+| 2 | 震源 | `coords{lat_ns,lat_d,lat_min,lat_sec,lon_ew,lon_d,lon_min,lon_sec}`, `depth`(+`_label`), `magnitude`(+`_label`), `epicenter`(+`_label`), `notifications[]`, `quake_time` |
 | 3 | 震度 | `entries[]{prefecture(+_label),intensity(+_label)}`, `quake_time` |
-| 4 | 南海トラフ地震 | `info_code`(+`_label`), `page`, `total_page`, `truncated`, `text_utf8`（ページ集約後）/ `text_hex[]`（ページ単体） |
-| 5 | 津波 | `warning_code`(+`_label`), `notifications[]{code,label}`, `entries[]{arrival_time_raw,arrival_status?,arrival_time?,height(+`_label`),height_lower,height_upper,region(+`_label`)}` |
+| 4 | 南海トラフ地震 | `info_code`(+`_label`), `page`, `total_page`, `truncated`（bool。`is_aggregated` 時は `aggregated_len == 0` でも出力し `text_utf8: ""`）, `text_utf8`（ページ集約後）/ `text_hex[]`（ページ単体） |
+| 5 | 津波 | `warning_code`(+`_label`), `notifications[]{code,label}`, `entries[]{arrival_time_raw,arrival_status,arrival_time,height(+`_label`),height_lower_m,height_upper_m,region(+`_label`)}` |
 | 6 | 北西太平洋津波 | `potential`(+`_label`), `entries[]{…cat5 と同形}` |
 | 8 | 火山 | `ambiguity`(+`_label`), `activity_time`, `warning_code`(+`_label`), `volcano_name`(+`_label`), `local_govs[]{code,label}` |
 | 9 | 降灰 | `activity_time`, `warning_type`(+`_label`), `volcano_name`(+`_label`), `entries[]{arrival_time_code,arrival_time_label,warning_code(+`_label`),local_gov(+`_label`)}` |
@@ -80,7 +81,7 @@ MT=44のルートは `crc24` までで、Aフィールド・拡張部・`sd_sdmt
 
 津波の到着時刻は `arrival_time_raw`（12bit: day_offset 1 + hour 5 + min 6）だけを残す。
 `arrival_time` は通常コードではオブジェクトとなり、基準時刻が2000-01-01未満で年月日を解決できないときは `month` / `day` が0・`unix` が `null` になる。
-センチネルや不正コードでは `null` となり、その理由は `arrival_status` に出る（解決時の出力はなし）。
+センチネルや不正コードでは `null` となり、その理由は `arrival_status` に出る（正常解決時は `arrival_status: null` を常時出力）。
 
 | 失敗理由(上から判定) | `arrival_status` | `arrival_time` |
 |---|---|---|
@@ -88,7 +89,7 @@ MT=44のルートは `crc24` までで、Aフィールド・拡張部・`sd_sdmt
 | `hour == 31 && min == 63`（cat 6） | `"arrived_or_unknown"` | `null` |
 | `day_offset == 0 && hour == 30 && min == 62`（cat 5のみ） | `"no_information"` | `null` |
 | `raw == 0`、または `hour > 23`、または `min > 59` | `"unrecognized_code"` | `null` |
-| 上記以外 | キーを出さない | `{month,day,hour,min,unix}` |
+| 上記以外 | `null` | `{month,day,hour,min,unix}` |
 
 判定順はazarashiと同じ。
 範囲外チェックを先に置くと `hour == 30` の `no_information` が到達不能になる。
@@ -98,7 +99,7 @@ MT=44のルートは `crc24` までで、Aフィールド・拡張部・`sd_sdmt
 
 テスト電文130通の `data` 内のキー。電文は `test/data/dcx_vectors.json` のもので、すべてA17=0である。
 
-Aフィールド: `dcx_type`（`"NULL"` / `"L_ALERT"` / `"J_ALERT"` / `"LOCAL_GOV"` / `"OUTSIDE_JAPAN"` / `"UNKNOWN"`）、`a1_msg_type`, `a2_country`(+`_label`), `a3_provider`(+`_label`), `a4_hazard` / `a4_hazard_category` / `a4_hazard_type` / `a4_hazard_definition`。
+Aフィールド: `dcx_type`（`"NULL"` / `"L_ALERT"` / `"J_ALERT"` / `"LOCAL_GOV"` / `"OUTSIDE_JAPAN"` / `"UNKNOWN"`）、`a1`, `a1_msg_type_label`, `a2_country`(+`_label`), `a3_provider`(+`_label`), `a4_hazard` / `a4_hazard_category` / `a4_hazard_type` / `a4_hazard_definition`。
 `a5_severity`(+`_label`), `a6_onset_week`(+`_label`), `a7_onset_minute`, `a8_duration`(+`_label`), `onset_time`。
 `a9_type_of_library`(+`_label`), `a10_library_version`(+`_label`), `a11_guidance`(+`_label`), `a11_guidance_list_b_label`。
 `a17_type_of_specific_settings`(+`_label`), `a18_specific_settings`。
@@ -112,20 +113,20 @@ Aフィールド: `dcx_type`（`"NULL"` / `"L_ALERT"` / `"J_ALERT"` / `"LOCAL_GO
 | `hazard_center` | B2 | `c5_raw`, `c6_raw`, `delta_lat_deg`, `delta_lon_deg` |
 | `secondary_ellipse` | B3 | `c7_shift`, `c8_homothetic`, `c9_bearing`, `c10_guidance`(+`_label`), `c10_guidance_code` |
 | `detailed_info` | B4 | a4に応じたDフィールド（§1.4）。レイアウトが無ければ `{}` |
-| `jalert_target` | J-Alert | `prefectures[]{position,label}`（都道府県）/ `cities[]{code,label}`（市区町村）。どちらか一方だけが出る |
-| `additional_area` | EX2–EX7（地方自治体） | `head_to_area`, `ellipse{lat_deg,lon_deg,semi_major_km,semi_minor_km,azimuth_deg}` |
-| `ex1_target_area`(+`_label`), `target_area_code` | L-Alert | — |
+| `jalert_target` | J-Alert | `prefectures[]{code,label}`（都道府県）/ `cities[]{code,label}`（市区町村）。どちらか一方だけが出る |
+| `additional_area` | EX2–EX7（地方自治体） | `head_to_area`（bool）, `ellipse{lat_deg,lon_deg,semi_major_km,semi_minor_km,azimuth_deg}` |
+| `ex1_target_area`(+`_label`) | L-Alert / 地方自治体 | — |
 | `ex8_area_type` | J-Alert | — |
 | `ex11_raw` | 国外 | — |
-| `ex_vn` | 拡張部あり | L-Alert/地方自治体と国外ではdata直下、J-Alertでは `jalert_target.ex_vn`（`jalert_target` の最後のキー） |
+| `ex_vn` | 拡張部あり | L-Alert / 地方自治体 / J-Alert / 国外すべてで `data.ex_vn` 直下に統一 |
 | `sd_sdmt`, `sd_sdm` | 常時（MT=44の最後） | — |
 
 `main_ellipse` は130通中8通に出て、いずれも `b1_refinement` を伴う（A17=0でもC1–C4が非ゼロならB1として出る）。
 `hazard_center`（B2）・`secondary_ellipse`（B3）・`detailed_info`（B4）・`additional_area`（EX2–EX7）を含む電文はテストデータに無い。
 `test/json/test_json_dcx_b1b4.cpp` の合成メッセージで検証している。
 
-`jalert_target` の `position` は JIS都道府県コード（1–47、1始まり）。
-`cities[].code` はEX1の市町村コード（仕様と同じ値）。どちらの配列も `{code|position, label}` のオブジェクト配列で、並列配列ではない。
+`jalert_target` の `prefectures[].code` は JIS都道府県コード（1–47、1始まり）。
+`cities[].code` はEX1の市町村コード（仕様と同じ値）。どちらの配列も `{code, label}` のオブジェクト配列で、並列配列ではない。
 
 ### 1.4 Dフィールドの形
 
@@ -165,7 +166,7 @@ azarashiは同コードを `status: "undefined"` として区別する。
 | `a11_guidance_label` のみ: A9=1かつA2≠111（国/地域ライブラリが日本以外に無い） | `"a11_guidance_label": null` / `"a11_guidance_list_b_label": null` |
 
 `AZARAC_LANG_JA=1` かつ `AZARAC_LANG_EN=1` の構成では、文字列リテラルのキーを持つ `_label` の後に `_label_en` も出力される。
-`_label_en` を持たないのは汎用キー（`keys::label` / `keys::region_label`）で出力するラベル（`notifications[].label`, `regions[].label`, `prefectures[].label`, `cities[].label`, `local_govs[].label`, `entries[].region_label`）である。
+`_label_en` を持たないのは汎用キー（`AZARAC_KEY("label")` / `AZARAC_KEY("region_label")`）で出力するラベル（`notifications[].label`, `regions[].label`, `prefectures[].label`, `cities[].label`, `local_govs[].label`, `entries[].region_label`）である。
 固定の文字列リテラルキー（`AZARAC_LABEL`）は配列要素でも `_label_en` を併記する（例: 震度の `entries[].intensity_label`）。
 ラベルの言語選択は §1.6を参照。
 
@@ -217,6 +218,16 @@ azarashiは同コードを `status: "undefined"` として区別する。
 `AZARAC_LANG_JA=0 / AZARAC_LANG_EN=1` の場合、`_label` 自体がすべて英語になるため `_label_en` ではなく `_label` に英語が出力される。
 `_label_en` が出るのは日本語/英語ともに有効にした構成のみである。
 
+### 1.7 実警報の allowlist 判定契約（フェイルセーフ）
+
+- 下流のパーサ / discriminated union は `msg_type` より先に `"note" in msg`（エラー枝分離）を確認すること。
+  `invalid_mt43` / `invalid_mt44` / `unsupported_msg_type` は `is_test` と `data` を持たない（`unsupported_category` は両方を持つ）。
+- MT=44 の `dcx_type == "NULL"`（NullMessage）では `is_test` は `null` だが、生フィールド `a1` / `a1_msg_type_label` は復号値（仕様上 `0` / `"Test"`）をそのまま出力する。
+  下流は `a1 == 0` 単独で試験判定せず、`!note && dcx_type !== "NULL" && is_test === false` を前提に判定すること。
+- 実警報発報と解除報の分離:
+  - MT=43: `!note && is_test === false && report_classification in {1, 2, 3}`
+  - MT=44: `!note && dcx_type !== "NULL" && is_test === false && a1 in {1, 2}`（Alert / Update）を**発報**、`a1 == 3`（All Clear）を**解除報**として扱うこと。
+
 ---
 
 ## 2. azarashiとの対応
@@ -228,7 +239,7 @@ azarashiは同コードを `status: "undefined"` として区別する。
 | スキーマ | `schema_version: 2`（0.17.1のJSON v2） | `schema_version: 3` | azarashiとazaraCの版数は独立しており、意味は対応しない |
 | バージョン（DCRの `Vn`） | `data.version: {status, value}` | `version: 1`（MT=43のみ） | azaraCはDCRの `Vn` だけを `version` として運ぶ |
 | 種別 | `type: "qzss.dcr.tsunami"` | `msg_type: 43` + `disaster_category` | azaraCは数値の組合せ |
-| 訓練/試験 | `is_test: true` | なし | azaraCでは利用側が `report_classification == 7` で判定する |
+| 訓練/試験 | `is_test: true` | `is_test: true/false/null` | ルート直下。MT=43は`report_classification`、MT=44は`a1`から導出（`NULL`や未知値は`null`） |
 | 受信時刻 | `reception.at: "...Z"` | なし（`report_time.unix` は `Parser` に時刻を渡さないと `null`） | azaraCは受信時刻を運ばない |
 | 衛星 | `reception.satellite: {system, prn}` | `svid` | azaraCはPRNを1つの数値で運ぶ。ラベルは無い |
 | 元電文 | `reception.nmea` | なし | azaraCは再生成しない |
@@ -322,17 +333,17 @@ A9=1 / A2=71が5通、A9=0 / A2=111（Null Message）が1通。
 |---|---|---|---|---|
 | EEW | `depth` | `value 10, unit km` | `"depth": 10` + `depth_label: "10km"` | 単位（可読） |
 | EEW | `magnitude` | `value 7.2` | `"magnitude": 72` + `magnitude_label: "7.2"` | 実数化（生コード72 = 7.2） |
-| Tsunami | `height` | `range 1<x≤3, unit m` | `"height": 3` + `height_label: "3m"` + `"height_lower": 1.0` + `"height_upper": 3.0` | 単位（可読）。範囲は出る |
+| Tsunami | `height` | `range 1<x≤3, unit m` | `"height": 3` + `height_label: "3m"` + `"height_lower_m": 1.0` + `"height_upper_m": 3.0` | 単位（可読）。範囲は出る |
 | Typhoon | `central_pressure` | `value 955, unit hPa` | `"pressure": 955` + `pressure_label: "955hPa"` | 単位（可読） |
 | Typhoon | `maximum_wind_speed` | `value 40, unit m/s` | `"max_wind": 40` + `max_wind_label: "40m/s"` | 単位（可読） |
 | Typhoon | `elapsed_time` | `value 0, unit h` | `"elapsed": 0` + `elapsed_label: "0時間後"` | 単位（可読） |
 
 `_label` / `_label_en` により単位とセンチネルは人間には読めるが、値自体は生コードのままで、単位は `_label` の文字列にしか無い。
-機械可読な境界を持つのは津波の高さだけで、`height_lower` / `height_upper`（m）として出る。
+機械可読な境界を持つのは津波の高さだけで、`height_lower_m` / `height_upper_m`（m）として出る。
 特に津波の高さは注意が必要で、`3m` は「1m超〜3m以下」という *範囲* であり単一値ではない。
 この境界は仕様の表には無く（Table 4.1.2-23は `1m` / `3m` / … としか書かない）、JMAの階級区分をazarashi 0.17.1が `PROFILES["qzss.dcr.tsunami_height"]` の `(1, 3)` として持つ。
 
-| `height`（cat 5） | 境界（下端は開・上端は閉） | `height_lower` / `height_upper` | `height_label` |
+| `height`（cat 5） | 境界（下端は開・上端は閉） | `height_lower_m` / `height_upper_m` | `height_label` |
 |---|---|---|---|
 | 1 | h < 0.2 | `null` / `0.2` | `0.2m未満` |
 | 2 | 0.2 < h ≤ 1 | `0.2` / `1.0` | `1m` |
@@ -342,9 +353,9 @@ A9=1 / A2=71が5通、A9=0 / A2=111（Null Message）が1通。
 | 6 | 10 < h | `10.0` / `null` | `10m超` |
 | 13 / 14 / 15 | 境界なし | `null` / `null` | `該当情報なし` / `不明` / `その他の津波の高さ` |
 
-同じ境界をcat 6（北西太平洋津波）も `height_lower` / `height_upper` で出す。
+同じ境界をcat 6（北西太平洋津波）も `height_lower_m` / `height_upper_m` で出す。
 こちらは `height_label` 自体が範囲（`0.3m~1m` / `3m~5m` / …）である。
-`508` は上限なし（`height_upper: null`）で、`509`（Huge）/ `510`（High）/ `511`（Unknown）は境界を持たず両方 `null` になる。
+`508` は上限なし（`height_upper_m: null`）で、`509`（Huge）/ `510`（High）/ `511`（Unknown）は境界を持たず両方 `null` になる。
 
 ### 2.4 時刻
 
@@ -402,15 +413,15 @@ A9=1 / A2=71が5通、A9=0 / A2=111（Null Message）が1通。
 ```json
 "entries": [{"arrival_time_raw": 488, "arrival_time": {…}, "height": 3,
              "region": 600, "region_label": "…"}]
-"jalert_target": {"prefectures": [{"position": 1, "label": "北海道"},
-                                  {"position": 2, "label": "青森県"}]}
+"jalert_target": {"prefectures": [{"code": 1, "label": "北海道"},
+                                  {"code": 2, "label": "青森県"}]}
 ```
 
-`entries[]` の要素は平坦（`{height, height_label, height_lower, height_upper}` の並置）のままで、ネストした `{code, label}` オブジェクトにはしない。
+`entries[]` の要素は平坦（`{height, height_label, height_lower_m, height_upper_m}` の並置）のままで、ネストした `{code, label}` オブジェクトにはしない。
 唯一のオブジェクト配列は `jalert_target` の `prefectures` / `cities`。
 
 プロトコル上の位置は「どのオブジェクト配列か」で決まるので、 `prefectures` / `cities` のどちらが出たか（および `data.ex8_area_type`）で読み分ける。
-`position` はJIS都道府県コード（1–47、1始まり）。
+`prefectures[].code` はJIS都道府県コード（1–47、1始まり）。
 azarashiも0.17.1から同じ1–47を `target_regions[].code` として出す（`qzss.dcx.ex9_target_area_code_list`）。
 同じ電文で両者は一致する（v1は `qzss.dcx.prefecture_bit` の下位から0始まりのビット位置だった）。
 
@@ -430,7 +441,7 @@ azarashiは `azarashi.json.to_json_dict()` の完全レコード。
 | azaraCレコード全体 | 262,462 | 1,151 |
 | azaraC `data` のみ | 205,321 | 900 |
 
-同じ228通を `make -C test decode`（`test/decode_to_json --raw`）と `azarashi.json.to_json_dict()` に通し、それぞれ `json.dumps(…, separators=(',',':'))` で測って再現できる（津波の `height_lower` / `height_upper`（§2.3）を含む）。
+同じ228通を `make -C test decode`（`test/decode_to_json --raw`）と `azarashi.json.to_json_dict()` に通し、それぞれ `json.dumps(…, separators=(',',':'))` で測って再現できる（津波の `height_lower_m` / `height_upper_m`（§2.3）を含む）。
 
 azarashiのレコード全体の内訳は `data` が61%、`texts` が25%。
 `data` のうち `labels` オブジェクトが31%、`table` のキー＋値が25%（92,706 B、2,416回）。
@@ -464,7 +475,7 @@ azarashiはコードを `{status, code, table, labels}` で1段深くし、MT=44
 ## 3. 落ちる情報と設計方針
 
 azaraCが出さないもの: コード体系の明示（`table`）、単位（`unit`）、境界の入れ子（azarashiの `range{lower,upper}`）。
-マグニチュードの実数値、受信時刻（`reception.at`）、訓練/試験フラグ（`is_test`）。
+マグニチュードの実数値、受信時刻（`reception.at`）。
 電文識別（`message_id` / `series`）、本文（`texts`）、DCX `onset_time` の「未使用」と「未解決」の区別。
 
 失うのは主にメタ情報で、電文が運んだコード値そのものはほぼ全て残る（`arrival_time_raw`、生の `magnitude`、`ambiguity`、`sd_sdm` 等）。
@@ -485,13 +496,13 @@ azarashiの出力（`table`/`labels`/`range`）をそのまま真似るとサイ
 
 - `table` は入れない（v1の `scheme`） — 体系はキー名（`region` → 津波の予報区、北西太平洋の沿岸区域、火山の自治体、…）とカテゴリで決まり、冗長性を払う価値が無い
 - `labels` は入れない — 言語はビルド時に選び、`_label` 1本で運ぶ
-- `range` の入れ子は入れない — 境界を持つのは津波の高さだけで、`height_lower` / `height_upper` の2キー（m、境界なしは `null`）で出す。
+- `range` の入れ子は入れない — 境界を持つのは津波の高さだけで、`height_lower_m` / `height_upper_m` の2キー（m、境界なしは `null`）で出す。
   azarashiの `range{lower,upper}` + `unit` は真似ない
 - `texts` は入れない — azarashiのレコード全体の25% を占める
 - `reception.at` は `Parser::feed()` に与えた時刻を `report_time`/`onset_time` に反映する形で扱う
 
 `unit` は持たない（単位は `_label` の文字列にしか無い）。
-境界型は津波の高さの `height_lower` / `height_upper` だけ。
+境界型は津波の高さの `height_lower_m` / `height_upper_m` だけ。
 これら以外が必要な用途ではazarashiの出力を使う。
 
 ---
@@ -515,14 +526,14 @@ azarashiの出力（`table`/`labels`/`range`）をそのまま真似るとサイ
 | `detailed_info.a4_code` | 削除（`a4_hazard` と同値） |
 | `detailed_info.dX:{raw,label}` | `dX` + `dX_label` |
 | `jalert_target.prefecture_mode` | 削除（`prefectures` / `cities` の有無で決まる） |
-| `jalert_target.prefecture_positions[]` + `prefecture_labels[]` | `jalert_target.prefectures[{position,label}]` |
+| `jalert_target.prefecture_positions[]` + `prefecture_labels[]` | `jalert_target.prefectures[{position,label}]`（版3で `code` へ改名） |
 | `jalert_target.city_codes[]` + `city_labels[]` | `jalert_target.cities[{code,label}]` |
 | `entries[].arrival_day_offset` / `arrival_hour` / `arrival_min`（cat 5/6） | 削除（`arrival_time_raw` から導出、状態は `arrival_status`） |
-| `entries[].height`（生コードのみ、cat 5/6） | `height` + `height_lower` / `height_upper`（境界、m。境界なしは `null`） |
+| `entries[].height`（生コードのみ、cat 5/6） | `height` + `height_lower_m` / `height_upper_m`（境界、m。境界なしは `null`） |
 | `entries[].arrival_hour`（cat 9） | `arrival_time_code` + `arrival_time_label` |
 | 未定義・空ラベルの `""` | `null` / `""` を区別 |
 | `unix: 0`（未解決） | `unix: null` |
 
 上記以外のキー名（`note` / `code` / `label` / `region` / `region_label`、`hazard_center` / `secondary_ellipse` / `main_ellipse` / `additional_area` /
-`ex11_raw` / `sd_sdmt` / `sd_sdm` / `ex_vn` / `ex1_target_area` / `target_area_code` / `a4_hazard_category` 系）は変わらない。
+`ex11_raw` / `sd_sdmt` / `sd_sdm` / `ex_vn` / `ex1_target_area` / `a4_hazard_category` 系）は変わらない。
 `sd_sdmt` / `sd_sdm` は `data` の中へ移動した。

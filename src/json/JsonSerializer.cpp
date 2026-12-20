@@ -66,7 +66,7 @@ void JsonSerializer::serialize(const Message& msg, Print& out) {
     wf_u(out, AZARAC_KEY("schema_version"), 3);
     wf_u(out, AZARAC_KEY("svid"),     msg.svid);
     wf_u(out, AZARAC_KEY("msg_type"), msg.msg_type);
-    wf_x(out, AZARAC_KEY("crc24"),    msg.crc24);
+    wf_x24(out, AZARAC_KEY("crc24"),  msg.crc24);
 
 #if (AZARAC_ENABLE_DCX_CAMF)
     if (msg.msg_type == 44) {
@@ -85,6 +85,14 @@ void JsonSerializer::serialize(const Message& msg, Print& out) {
         AZARAC_LABEL(out, "report_classification_label",
             qzss_dcr_jma_report_classification_lookup,
             qzss_dcr_jma_report_classification_en_lookup, d->report_classification, false);
+        // 確定している実警報系 (1/2/3) のみ false、訓練/試験 (7) は true、予約・未知値は fail-open 防止のため null。
+        if (d->report_classification == 7u) {
+            wf_b(out, AZARAC_KEY("is_test"), true);
+        } else if (d->report_classification >= 1u && d->report_classification <= 3u) {
+            wf_b(out, AZARAC_KEY("is_test"), false);
+        } else {
+            wk(out, AZARAC_KEY("is_test")); writeRaw(out, AZARAC_KEY("null")); writeChar(out, ',');
+        }
         wf_u(out, AZARAC_KEY("disaster_category"), d->disaster_category);
         AZARAC_LABEL(out, "disaster_category_label",
             qzss_dcr_jma_disaster_category_lookup,
@@ -140,9 +148,12 @@ void JsonSerializer::serialize(const Message& msg, Print& out) {
         default:
             break;
         }
-        if (!serialized) wf_s(out, AZARAC_KEY("note"), AZARAC_KEY("unsupported_category"), /*last=*/true);
-
         out.print('}');
+        if (!serialized) {
+            // v3 契約: unsupported_category でも note は data の外（ルート直下）に出す
+            writeChar(out, ',');
+            wf_s(out, AZARAC_KEY("note"), AZARAC_KEY("unsupported_category"), /*last=*/true);
+        }
 
     } else {
         wf_s(out, AZARAC_KEY("note"), AZARAC_KEY("unsupported_msg_type"), /*last=*/true);

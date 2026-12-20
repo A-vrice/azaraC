@@ -110,7 +110,10 @@ void wk(Print& out, JsonKey k);
 // "key":value,
 void wf_u(Print& out, JsonKey k, uint32_t v, bool last = false);
 void wf_u64(Print& out, JsonKey k, uint64_t v, bool last = false);
-void wf_x(Print& out, JsonKey k, uint32_t v, bool last = false);
+// "key":"0xXXXXXX"（24-bit 値。上位 8 bit はマスクして切り捨てる契約）。
+void wf_x24(Print& out, JsonKey k, uint32_t v, bool last = false);
+// "key":true / "key":false（AVR SRAM 節約のため AZARAC_KEY 経由で出力）。
+void wf_b(Print& out, JsonKey k, bool v, bool last = false);
 // "key":<v/denominator>。小数部は denominator の桁数ぶんゼロ埋め（1000000 → 6 桁）。
 // 丸めは行わない（v は denominator の倍数で来る前提）。
 // 整数演算のみで組み立てるのは、AVR の double が 24 bit 仮数（≈7.2 桁）で 6 桁精度の角度が host と一致しないため。

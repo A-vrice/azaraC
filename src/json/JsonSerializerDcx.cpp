@@ -42,11 +42,23 @@ void serializeDcx(const Message& m, Print& out) {
         return;
     }
 
+    // NullMessage は仕様上必ず a1 == 0 で復号される空電文のため試験誤認を防ぐ目的で null にする。
+    if (d->service_kind == Mt44ServiceKind::NullMessage) {
+        wk(out, AZARAC_KEY("is_test")); writeRaw(out, AZARAC_KEY("null")); writeChar(out, ',');
+    } else if (d->camf.a1 == 0u) {
+        wf_b(out, AZARAC_KEY("is_test"), true);
+    } else if (d->camf.a1 >= 1u && d->camf.a1 <= 3u) {
+        wf_b(out, AZARAC_KEY("is_test"), false);
+    } else {
+        wk(out, AZARAC_KEY("is_test")); writeRaw(out, AZARAC_KEY("null")); writeChar(out, ',');
+    }
+
     wk(out, AZARAC_KEY("data")); out.print('{');
 
     wf_s(out, AZARAC_KEY("dcx_type"), serviceKindLabel(d->service_kind));
 
-    wf_s(out, AZARAC_KEY("a1_msg_type"),
+    wf_u(out, AZARAC_KEY("a1"), d->camf.a1);
+    wf_s(out, AZARAC_KEY("a1_msg_type_label"),
         qzss_dcx_camf_a1_message_type_lookup(d->camf.a1));
     wf_u(out, AZARAC_KEY("a2_country"), d->camf.a2);
     wf_s(out, AZARAC_KEY("a2_country_label"),
@@ -234,16 +246,11 @@ void serializeDcx(const Message& m, Print& out) {
             qzss_dcx_ex1_target_area_code_ja_lookup,
             qzss_dcx_ex1_target_area_code_en_lookup, d->ex.ex_lalert_local.ex1, false);
 
-        // 復号済みの対象地域コード（主楕円なしの場合）— DecoderDcx と同じ条件で ex1 から出す
-        if (!dec.main_ellipse_present && d->ex.ex_lalert_local.ex1 != 0) {
-            wf_u(out, AZARAC_KEY("target_area_code"), d->ex.ex_lalert_local.ex1);
-        }
-
         // EX2-EX7 追加楕円（地方公共団体のみ）
         if (dec.additional_area.present) {
             wk(out, AZARAC_KEY("additional_area"));
             out.print('{');
-            wf_u(out, AZARAC_KEY("head_to_area"), dec.additional_area.head_to_area);
+            wf_b(out, AZARAC_KEY("head_to_area"), dec.additional_area.head_to_area);
             wk(out, AZARAC_KEY("ellipse"));
             out.print('{');
             wf_deg(out, AZARAC_KEY("lat_deg"), 1000000, dec.additional_area.ellipse.lat_microdeg, false);
@@ -267,13 +274,13 @@ void serializeDcx(const Message& m, Print& out) {
                 if (i) writeChar(out, ',');
                 uint8_t pos = dec.prefecture_positions[i];
                 out.print('{');
-                wf_u(out, AZARAC_KEY("position"), pos);
+                wf_u(out, AZARAC_KEY("code"), pos);
                 wf_s(out, AZARAC_KEY("label"),
                     AZARAC_LOOKUP_LANG(qzss_dcr_jma_prefecture_lookup, qzss_dcr_jma_prefecture_en_lookup, pos),
                     /*last=*/true);
                 out.print('}');
             }
-            writeRaw(out, AZARAC_KEY("],"));
+            out.print(']');
         } else {
             wk(out, AZARAC_KEY("cities")); out.print('[');
             for (uint8_t i = 0; i < dec.city_code_count; ++i) {
@@ -287,11 +294,11 @@ void serializeDcx(const Message& m, Print& out) {
                     /*last=*/true);
                 out.print('}');
             }
-            writeRaw(out, AZARAC_KEY("],"));
+            out.print(']');
         }
-        wf_u(out, AZARAC_KEY("ex_vn"), d->ex.ex_jalert.vn, /*last=*/true);
         out.print('}');
         writeChar(out, ',');
+        wf_u(out, AZARAC_KEY("ex_vn"), d->ex.ex_jalert.vn);
     } else if (d->ex_kind == ExtendedKind::OutsideJapan) {
         // EX11 の生データ（68 bit）を hex 文字列で
         wk(out, AZARAC_KEY("ex11_raw"));
