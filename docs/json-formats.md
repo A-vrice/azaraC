@@ -506,7 +506,7 @@ azarashiの出力（`table`/`labels`/`range`）をそのまま真似るとサイ
 `schema_version` が無かったv1.0.x（リリース済みの最新はv1.0.3）からJSONを読む場合の差分。
 読み手は `schema_version` の有無で分岐できる。
 下表はv1.0.xから版2（`schema_version: 2`、`CHANGELOG.md` の `[2.0.0]`）への履歴上の差分で、リリース済みv1.0.3の出力ではない。
-現在の出力は版3（`schema_version: 3`）なので、版2からの移行は [v3移行ガイド](migration-v3.md#json-スキーマ)を参照する。
+現在の出力は版3（`schema_version: 3`）なので、版2からの移行は [v3移行ガイド](migration-v3.md#json-スキーマ)を参照すること。
 
 | v1.0.x | 版2（`schema_version: 2`） |
 |---|---|
