@@ -459,6 +459,7 @@ TEST_CASE("JSON Serialization: note の値は Flash の JsonKey 経路で出る"
         StringPrint sp;
         internal::JsonSerializer::serialize(m, sp);
         CHECK(hasField(sp.str(), "\"note\":\"invalid_mt43\""));
+        CHECK(sp.str().find("\"is_test\"") == std::string::npos);
     }
     {
         Message m{};
@@ -473,6 +474,7 @@ TEST_CASE("JSON Serialization: note の値は Flash の JsonKey 経路で出る"
         StringPrint sp;
         internal::JsonSerializer::serialize(m, sp);
         CHECK(hasField(sp.str(), "\"note\":\"unsupported_msg_type\""));
+        CHECK(sp.str().find("\"is_test\"") == std::string::npos);
     }
 }
 
@@ -1730,7 +1732,7 @@ TEST_CASE("JSON: arrival sentinel status") {
         CHECK(has(s, "\"arrival_status\":\"unrecognized_code\""));
         CHECK(has(s, "\"arrival_time\":null"));
     }
-    // cat 5: 通常時刻（hour 7 min 40）は status 無し、未解決なら unix が null
+    // cat 5: 通常時刻（hour 7 min 40）は arrival_status:null、未解決なら unix が null
     {
         Message m{};
         m.svid = 186;
@@ -1763,6 +1765,27 @@ TEST_CASE("JSON: arrival sentinel status") {
     {
         const std::string s = nwPacJson(1982);
         CHECK(has(s, "\"arrival_status\":\"unrecognized_code\""));
+    }
+    // cat 6: 通常時刻（hour 7 min 40）は arrival_status:null
+    {
+        Message m{};
+        m.svid = 186;
+        initMt43As(m, 6);
+        NwPacTsunamiData* t = m.getMt43()->getNwPac();
+        t->count = 1;
+        t->entries[0].arrival_time_raw = (7u << 6) | 40u;
+        t->entries[0].arrival_time.month = 0;
+        t->entries[0].arrival_time.day = 0;
+        t->entries[0].arrival_time.hour = 7;
+        t->entries[0].arrival_time.minute = 40;
+        t->entries[0].arrival_time.unix_time = 0;
+        t->entries[0].height_code = 4;
+        t->entries[0].region_code = 65;
+        StringPrint sp;
+        internal::JsonSerializer::serialize(m, sp);
+        const std::string s = sp.str();
+        CHECK(hasField(s, "\"arrival_status\":null"));
+        CHECK(has(s, "\"arrival_time\":{\"month\":0,\"day\":0,\"hour\":7,\"min\":40,\"unix\":null}"));
     }
 #endif // AZARAC_ENABLE_NW_PAC_TSUNAMI
 }
@@ -2190,6 +2213,19 @@ TEST_CASE("JSON v3: schema revision invariants (is_test, unsupported_category, a
         m.getMt43()->report_classification = 4; // reserved/unknown
         const std::string s = ser(m);
         CHECK(hasField(s, "\"is_test\":null"));
+        m.getMt43()->report_classification = 7; // test/training
+        CHECK(hasField(ser(m), "\"is_test\":true"));
+        m.getMt43()->report_classification = 0; // reserved
+        CHECK(hasField(ser(m), "\"is_test\":null"));
+    }
+    // 2b. wf_x24 upper-8-bit truncation and zero-padding
+    {
+        Message m{};
+        m.valid = true; m.svid = 184; m.msg_type = 43; m.crc24 = 0xFFFFFFFFu;
+        initMt43As(m, 7);
+        CHECK(has(ser(m), "\"crc24\":\"0xFFFFFF\""));
+        m.crc24 = 0u;
+        CHECK(has(ser(m), "\"crc24\":\"0x000000\""));
     }
 #if (AZARAC_ENABLE_DCX_CAMF)
     // 3. MT=44 NullMessage with a1=0 or manual a1=1 -> is_test: null (dcx_type takes precedence)
@@ -2208,6 +2244,41 @@ TEST_CASE("JSON v3: schema revision invariants (is_test, unsupported_category, a
         d->camf.a1 = 1;
         const std::string s1 = ser(m);
         CHECK(hasField(s1, "\"is_test\":null"));
+    }
+    // 4. MT=44 non-null a1 mapping: 0->true, 1..3->false, >=4->null
+    {
+        Message m{};
+        m.valid = true; m.svid = 184; m.msg_type = 44;
+        initMt44(m);
+        Mt44Data* d = m.getMt44();
+        REQUIRE(d != nullptr);
+        d->service_kind = Mt44ServiceKind::LAlert;
+        d->ex_kind = ExtendedKind::LAlertOrLocal;
+        d->ex.ex_lalert_local.vn = 1;
+        d->camf.a1 = 0;
+        CHECK(hasField(ser(m), "\"is_test\":true"));
+        for (uint8_t a1 : {uint8_t{1}, uint8_t{2}, uint8_t{3}}) {
+            d->camf.a1 = a1;
+            CHECK(hasField(ser(m), "\"is_test\":false"));
+        }
+        d->camf.a1 = 4;
+        CHECK(hasField(ser(m), "\"is_test\":null"));
+        // ex_vn directly under data for LAlertOrLocal
+        CHECK(hasField(ser(m), "\"ex_vn\":1"));
+        CHECK(has(ser(m), ",\"ex_vn\":1,\"sd_sdmt\""));
+    }
+    // 5. MT=44 OutsideJapan ex_vn directly under data
+    {
+        Message m{};
+        m.valid = true; m.svid = 184; m.msg_type = 44;
+        initMt44(m);
+        Mt44Data* d = m.getMt44();
+        REQUIRE(d != nullptr);
+        d->service_kind = Mt44ServiceKind::OutsideJapan;
+        d->ex_kind = ExtendedKind::OutsideJapan;
+        d->ex.ex_outside.vn = 2;
+        CHECK(hasField(ser(m), "\"ex_vn\":2"));
+        CHECK(has(ser(m), ",\"ex_vn\":2,\"sd_sdmt\""));
     }
 #endif
 }

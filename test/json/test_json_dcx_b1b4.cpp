@@ -438,5 +438,6 @@ TEST_CASE("JSON DCX: MT=44 with no payload emits invalid_mt44") {
     CHECK(hasField(s, "\"msg_type\":44"));
     CHECK(hasField(s, "\"note\":\"invalid_mt44\""));
     CHECK(s.find("\"data\"") == std::string::npos);
+    CHECK(s.find("\"is_test\"") == std::string::npos);
 }
 #endif
