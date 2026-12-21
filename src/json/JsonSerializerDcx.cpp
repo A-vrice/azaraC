@@ -42,11 +42,23 @@ void serializeDcx(const Message& m, Print& out) {
         return;
     }
 
+    // NullMessage は仕様上必ず a1 == 0 で復号される空電文のため試験誤認を防ぐ目的で null にする。
+    if (d->service_kind == Mt44ServiceKind::NullMessage) {
+        wk(out, AZARAC_KEY("is_test")); writeRaw(out, AZARAC_KEY("null")); writeChar(out, ',');
+    } else if (d->camf.a1 == 0u) {
+        wf_b(out, AZARAC_KEY("is_test"), true);
+    } else if (d->camf.a1 >= 1u && d->camf.a1 <= 3u) {
+        wf_b(out, AZARAC_KEY("is_test"), false);
+    } else {
+        wk(out, AZARAC_KEY("is_test")); writeRaw(out, AZARAC_KEY("null")); writeChar(out, ',');
+    }
+
     wk(out, AZARAC_KEY("data")); out.print('{');
 
     wf_s(out, AZARAC_KEY("dcx_type"), serviceKindLabel(d->service_kind));
 
-    wf_s(out, AZARAC_KEY("a1_msg_type"),
+    wf_u(out, AZARAC_KEY("a1"), d->camf.a1);
+    wf_s(out, AZARAC_KEY("a1_msg_type_label"),
         qzss_dcx_camf_a1_message_type_lookup(d->camf.a1));
     wf_u(out, AZARAC_KEY("a2_country"), d->camf.a2);
     wf_s(out, AZARAC_KEY("a2_country_label"),
@@ -117,8 +129,7 @@ void serializeDcx(const Message& m, Print& out) {
         wf_deg(out, AZARAC_KEY("lon_deg"), 1000000, dec.main_ellipse.lon_microdeg, false);
         wf_deg(out, AZARAC_KEY("semi_major_km"), 1000, dec.main_ellipse.semi_major_m);
         wf_deg(out, AZARAC_KEY("semi_minor_km"), 1000, dec.main_ellipse.semi_minor_m);
-        // azimuth_decideg は 1e-5 deg 単位。µdeg（×10）扱いにして他と同じ 6 桁で出す（下位は常に 0）。
-        wf_deg(out, AZARAC_KEY("azimuth_deg"), 1000000, dec.main_ellipse.azimuth_decideg * 10, /*last=*/!d->camf.b1_present);
+        wf_deg(out, AZARAC_KEY("azimuth_deg"), 1000000, dec.main_ellipse.azimuth_microdeg, /*last=*/!d->camf.b1_present);
 
         // B1 による精細化 (EWSS CAMF v1.2 §3.7.1)
         if (d->camf.b1_present) {
@@ -235,23 +246,18 @@ void serializeDcx(const Message& m, Print& out) {
             qzss_dcx_ex1_target_area_code_ja_lookup,
             qzss_dcx_ex1_target_area_code_en_lookup, d->ex.ex_lalert_local.ex1, false);
 
-        // 復号済みの対象地域コード（主楕円なしの場合）— DecoderDcx と同じ条件で ex1 から出す
-        if (!dec.main_ellipse_present && d->ex.ex_lalert_local.ex1 != 0) {
-            wf_u(out, AZARAC_KEY("target_area_code"), d->ex.ex_lalert_local.ex1);
-        }
-
         // EX2-EX7 追加楕円（地方公共団体のみ）
         if (dec.additional_area.present) {
             wk(out, AZARAC_KEY("additional_area"));
             out.print('{');
-            wf_u(out, AZARAC_KEY("head_to_area"), dec.additional_area.head_to_area);
+            wf_b(out, AZARAC_KEY("head_to_area"), dec.additional_area.head_to_area);
             wk(out, AZARAC_KEY("ellipse"));
             out.print('{');
             wf_deg(out, AZARAC_KEY("lat_deg"), 1000000, dec.additional_area.ellipse.lat_microdeg, false);
             wf_deg(out, AZARAC_KEY("lon_deg"), 1000000, dec.additional_area.ellipse.lon_microdeg, false);
             wf_deg(out, AZARAC_KEY("semi_major_km"), 1000, dec.additional_area.ellipse.semi_major_m);
             wf_deg(out, AZARAC_KEY("semi_minor_km"), 1000, dec.additional_area.ellipse.semi_minor_m);
-            wf_deg(out, AZARAC_KEY("azimuth_deg"), 1000000, dec.additional_area.ellipse.azimuth_decideg * 10, /*last=*/true);
+            wf_deg(out, AZARAC_KEY("azimuth_deg"), 1000000, dec.additional_area.ellipse.azimuth_microdeg, /*last=*/true);
             out.print('}');
             out.print('}');
             writeChar(out, ',');
@@ -264,20 +270,24 @@ void serializeDcx(const Message& m, Print& out) {
         out.print('{');
         if (dec.jalert_prefecture_mode) {
             wk(out, AZARAC_KEY("prefectures")); out.print('[');
-            for (uint8_t i = 0; i < dec.prefecture_count; ++i) {
+            const uint8_t pref_cap = static_cast<uint8_t>(sizeof(dec.prefecture_positions) / sizeof(dec.prefecture_positions[0]));
+            const uint8_t pref_n = dec.prefecture_count > pref_cap ? pref_cap : dec.prefecture_count;
+            for (uint8_t i = 0; i < pref_n; ++i) {
                 if (i) writeChar(out, ',');
                 uint8_t pos = dec.prefecture_positions[i];
                 out.print('{');
-                wf_u(out, AZARAC_KEY("position"), pos);
+                wf_u(out, AZARAC_KEY("code"), pos);
                 wf_s(out, AZARAC_KEY("label"),
                     AZARAC_LOOKUP_LANG(qzss_dcr_jma_prefecture_lookup, qzss_dcr_jma_prefecture_en_lookup, pos),
                     /*last=*/true);
                 out.print('}');
             }
-            writeRaw(out, AZARAC_KEY("],"));
+            out.print(']');
         } else {
             wk(out, AZARAC_KEY("cities")); out.print('[');
-            for (uint8_t i = 0; i < dec.city_code_count; ++i) {
+            const uint8_t city_cap = static_cast<uint8_t>(sizeof(dec.city_codes) / sizeof(dec.city_codes[0]));
+            const uint8_t city_n = dec.city_code_count > city_cap ? city_cap : dec.city_code_count;
+            for (uint8_t i = 0; i < city_n; ++i) {
                 if (i) writeChar(out, ',');
                 uint16_t code = dec.city_codes[i];
                 out.print('{');
@@ -288,11 +298,11 @@ void serializeDcx(const Message& m, Print& out) {
                     /*last=*/true);
                 out.print('}');
             }
-            writeRaw(out, AZARAC_KEY("],"));
+            out.print(']');
         }
-        wf_u(out, AZARAC_KEY("ex_vn"), d->ex.ex_jalert.vn, /*last=*/true);
         out.print('}');
         writeChar(out, ',');
+        wf_u(out, AZARAC_KEY("ex_vn"), d->ex.ex_jalert.vn);
     } else if (d->ex_kind == ExtendedKind::OutsideJapan) {
         // EX11 の生データ（68 bit）を hex 文字列で
         wk(out, AZARAC_KEY("ex11_raw"));

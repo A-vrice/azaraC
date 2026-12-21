@@ -153,15 +153,16 @@ def bounds_diffs(record: dict | None, azarac_msg: dict) -> list[dict]:
 
     azarashi: `data.forecasts[i].height.range{lower,upper}`。境界を持たない区分は
               `range` キーを出さない = 境界なし。
-    azaraC:   同索引の `data.entries[i].height_lower` / `height_upper`（境界なしは null）。
+    azaraC:   同索引の `data.entries[i].height_lower_m` / `height_upper_m`（境界なしは null）。
     戻り値は既存 `build_comparison()` と同じ `{"field","azarashi","azarac"}` の差分リスト。
     """
     if record is None:
         return []
     forecasts = (record.get('data') or {}).get('forecasts') or []
     entries = (azarac_msg.get('data') or {}).get('entries') or []
-    if not forecasts and not any(isinstance(e, dict) and 'height_lower' in e for e in entries):
-        return []  # 津波以外（MT44・他カテゴリ）は照合しない
+    rec_type = record.get('type') or ''
+    if rec_type not in ('qzss.dcr.tsunami', 'qzss.dcr.northwest_pacific_tsunami'):
+        return []  # 津波以外（MT44・降灰など他カテゴリ）は照合しない
     diffs: list[dict] = []
     if len(forecasts) != len(entries):
         diffs.append({
@@ -176,11 +177,13 @@ def bounds_diffs(record: dict | None, azarac_msg: dict) -> list[dict]:
         rng = height.get('range') or {}
         exp = [rng.get('lower') if 'range' in height else None,
                rng.get('upper') if 'range' in height else None]
-        got = [e.get('height_lower'), e.get('height_upper')]
-        if not _num_eq(exp[0], got[0]) or not _num_eq(exp[1], got[1]):
+        missing_keys = [k for k in ('height_lower_m', 'height_upper_m') if k not in e]
+        got = [e.get('height_lower_m'), e.get('height_upper_m')]
+        if missing_keys or not _num_eq(exp[0], got[0]) or not _num_eq(exp[1], got[1]):
+            suffix = f' (missing: {",".join(missing_keys)})' if missing_keys else ''
             diffs.append({
                 'field': (f'azarashi.data.forecasts[{i}].height.range'
-                          f' vs azarac.data.entries[{i}].height_lower/height_upper'),
+                          f' vs azarac.data.entries[{i}].height_lower_m/height_upper_m{suffix}'),
                 'azarashi': exp,
                 'azarac': got,
             })
@@ -528,7 +531,7 @@ def main():
 
     print(f"\n{'='*60}")
     print(f"Results: {passed}/{total} passed, {len(failed_cases)} with differences")
-    print(f"津波の高さ境界（height_lower/height_upper）: {bounds_compared} entry を照合、"
+    print(f"津波の高さ境界（height_lower_m/height_upper_m）: {bounds_compared} entry を照合、"
           f"不一致 {bounds_mismatch} entry")
     print(f"{'='*60}")
 

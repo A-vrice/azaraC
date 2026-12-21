@@ -8,12 +8,13 @@
 
 | Version | Supported          |
 |---------|--------------------|
-| 1.x     | :white_check_mark: |
-| 2.x     | :white_check_mark: |
+| 3.x     | :white_check_mark: |
+| 2.x     | security fixes only |
+| 1.x     | :x:                |
 
 ## Reporting a Vulnerability
 
-**Developed for safety-critical applications (disaster warning systems).**
+Developed for safety-critical applications (disaster warning systems).
 Responsible disclosure protects all users of this library.
 
 If you discover a security vulnerability:

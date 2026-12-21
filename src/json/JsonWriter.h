@@ -64,11 +64,7 @@ struct JsonKey {
     uint8_t     len;
 };
 
-// キー／値の 1 次コピー先の長さ。
-// 最長はキーの 35 B（a17_type_of_specific_settings_label）、値は 20 B（unsupported_category）。
-#ifndef AZARAC_KEY_BUF_SIZE
-#define AZARAC_KEY_BUF_SIZE 36
-#endif
+// AZARAC_KEY_BUF_SIZE（キー／値の 1 次コピー先の長さ）は azaraC_config.h で定義する。
 
 template <size_t N>
 constexpr JsonKey makeKey(const char* literal) {
@@ -114,7 +110,10 @@ void wk(Print& out, JsonKey k);
 // "key":value,
 void wf_u(Print& out, JsonKey k, uint32_t v, bool last = false);
 void wf_u64(Print& out, JsonKey k, uint64_t v, bool last = false);
-void wf_x(Print& out, JsonKey k, uint32_t v, bool last = false);
+// "key":"0xXXXXXX"（24-bit 値。上位 8 bit はマスクして切り捨てる契約）。
+void wf_x24(Print& out, JsonKey k, uint32_t v, bool last = false);
+// "key":true / "key":false（AVR SRAM 節約のため AZARAC_KEY 経由で出力）。
+void wf_b(Print& out, JsonKey k, bool v, bool last = false);
 // "key":<v/denominator>。小数部は denominator の桁数ぶんゼロ埋め（1000000 → 6 桁）。
 // 丸めは行わない（v は denominator の倍数で来る前提）。
 // 整数演算のみで組み立てるのは、AVR の double が 24 bit 仮数（≈7.2 桁）で 6 桁精度の角度が host と一致しないため。

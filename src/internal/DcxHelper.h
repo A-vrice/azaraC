@@ -24,10 +24,10 @@ int32_t decodeLongitude17_45_225(uint32_t code);
 // A14/A15/EX5/EX6: 対数表（IS-QZSS-DCX-004 §4.2.3.14/§4.2.3.15 Table 4.2-17/18）、単位はメートル（km×1,000）
 int32_t decodeRadiusCode(uint8_t code);
 
-// A16: 方位角 = -90 + (180/2^6) * code、単位は 100,000 分度
+// A16: 方位角 = -90 + (180/2^6) * code、単位はマイクロ度（×1,000,000）
 int32_t decodeAzimuth6(uint8_t code);
 
-// EX7: 方位角 = -90 + (180/2^7) * code、単位は 100,000 分度
+// EX7: 方位角 = -90 + (180/2^7) * code、単位はマイクロ度（×1,000,000）
 int32_t decodeAzimuth7(uint8_t code);
 
 // J-Alert EX9 の復号

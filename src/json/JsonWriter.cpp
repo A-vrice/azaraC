@@ -204,16 +204,23 @@ void wf_u64(Print& out, JsonKey k, uint64_t v, bool last) {
     writeKey(out, k); writeUint64(out, v); if (!last) writeChar(out, ',');
 }
 
-void wf_x(Print& out, JsonKey k, uint32_t v, bool last) {
+void wf_x24(Print& out, JsonKey k, uint32_t v, bool last) {
+    const uint32_t m = v & 0xFFFFFFu;
     writeKey(out, k);
-    char buf[10];
+    char buf[8];
     buf[0] = '0'; buf[1] = 'x';
-    for (int i = 0; i < 8; ++i) {
-        buf[2 + i] = hexDigit(v >> (28 - i * 4));
+    for (int i = 0; i < 6; ++i) {
+        buf[2 + i] = hexDigit(static_cast<uint8_t>(m >> (20 - i * 4)));
     }
     out.print('"');
-    out.write(buf, 10);
+    out.write(buf, 8);
     out.print('"');
+    if (!last) writeChar(out, ',');
+}
+
+void wf_b(Print& out, JsonKey k, bool v, bool last) {
+    writeKey(out, k);
+    writeRaw(out, v ? AZARAC_KEY("true") : AZARAC_KEY("false"));
     if (!last) writeChar(out, ',');
 }
 
@@ -291,11 +298,11 @@ void writeLatLon(Print& out, JsonKey key, const LatLon& ll, bool last) {
     writeKey(out, key);
     out.print('{');
     wf_u(out, AZARAC_KEY("lat_ns"),  ll.lat_ns);
-    wf_u(out, AZARAC_KEY("lat_deg"), ll.lat_deg);
+    wf_u(out, AZARAC_KEY("lat_d"),   ll.lat_deg);
     wf_u(out, AZARAC_KEY("lat_min"), ll.lat_min);
     wf_u(out, AZARAC_KEY("lat_sec"), ll.lat_sec);
     wf_u(out, AZARAC_KEY("lon_ew"),  ll.lon_ew);
-    wf_u(out, AZARAC_KEY("lon_deg"), ll.lon_deg);
+    wf_u(out, AZARAC_KEY("lon_d"),   ll.lon_deg);
     wf_u(out, AZARAC_KEY("lon_min"), ll.lon_min);
     wf_u(out, AZARAC_KEY("lon_sec"), ll.lon_sec, /*last=*/true);
     out.print('}');

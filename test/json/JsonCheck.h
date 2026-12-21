@@ -122,4 +122,22 @@ private:
     }
 };
 
+// "key":null が境界付きで存在するか（key は JSON の文字列リテラル名）。
+// ラベル3値規則（docs/json-formats.md §1.5）の「表が無い → null」を検証する。
+// キーごと欠落した場合は仕様違反（キーは常に出力する）なので false を返す。
+inline bool jsonFieldIsNull(const std::string& s, const std::string& key) {
+    const std::string kv = "\"" + key + "\":null";
+    size_t pos = 0;
+    while ((pos = s.find(kv, pos)) != std::string::npos) {
+        const bool start_ok = pos > 0 && (s[pos - 1] == '{' || s[pos - 1] == ',' ||
+                                          s[pos - 1] == '\n' || s[pos - 1] == ' ');
+        const size_t end = pos + kv.size();
+        const bool end_ok = end >= s.size() || s[end] == ',' || s[end] == '}' ||
+                            s[end] == ']' || s[end] == '\n' || s[end] == ' ';
+        if (start_ok && end_ok) return true;
+        ++pos;
+    }
+    return false;
+}
+
 #endif // AZARAC_TEST_JSONCHECK_H

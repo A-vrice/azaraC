@@ -5,10 +5,8 @@
 #include "JsonWriter.h"
 #include "definition/_index.h"
 #if defined(__AVR__)
-#include "../internal/avr_std/cstring"
 #include "../internal/avr_std/optional"
 #else
-#include <cstring>
 #include <optional>
 #endif
 #if defined(__AVR__)
@@ -65,10 +63,10 @@ bool serializeMarine(const Mt43Data* d, Print& out);
 void JsonSerializer::serialize(const Message& msg, Print& out) {
     using namespace azaraC::def;
     out.print('{');
-    wf_u(out, AZARAC_KEY("schema_version"), 2);
+    wf_u(out, AZARAC_KEY("schema_version"), 3);
     wf_u(out, AZARAC_KEY("svid"),     msg.svid);
     wf_u(out, AZARAC_KEY("msg_type"), msg.msg_type);
-    wf_x(out, AZARAC_KEY("crc24"),    msg.crc24);
+    wf_x24(out, AZARAC_KEY("crc24"),  msg.crc24);
 
 #if (AZARAC_ENABLE_DCX_CAMF)
     if (msg.msg_type == 44) {
@@ -87,6 +85,14 @@ void JsonSerializer::serialize(const Message& msg, Print& out) {
         AZARAC_LABEL(out, "report_classification_label",
             qzss_dcr_jma_report_classification_lookup,
             qzss_dcr_jma_report_classification_en_lookup, d->report_classification, false);
+        // 確定している実警報系 (1/2/3) のみ false、訓練/試験 (7) は true、予約・未知値は fail-open 防止のため null。
+        if (d->report_classification == 7u) {
+            wf_b(out, AZARAC_KEY("is_test"), true);
+        } else if (d->report_classification >= 1u && d->report_classification <= 3u) {
+            wf_b(out, AZARAC_KEY("is_test"), false);
+        } else {
+            wk(out, AZARAC_KEY("is_test")); writeRaw(out, AZARAC_KEY("null")); writeChar(out, ',');
+        }
         wf_u(out, AZARAC_KEY("disaster_category"), d->disaster_category);
         AZARAC_LABEL(out, "disaster_category_label",
             qzss_dcr_jma_disaster_category_lookup,
@@ -142,9 +148,12 @@ void JsonSerializer::serialize(const Message& msg, Print& out) {
         default:
             break;
         }
-        if (!serialized) wf_s(out, AZARAC_KEY("note"), AZARAC_KEY("unsupported_category"), /*last=*/true);
-
         out.print('}');
+        if (!serialized) {
+            // v3 契約: unsupported_category でも note は data の外（ルート直下）に出す
+            writeChar(out, ',');
+            wf_s(out, AZARAC_KEY("note"), AZARAC_KEY("unsupported_category"), /*last=*/true);
+        }
 
     } else {
         wf_s(out, AZARAC_KEY("note"), AZARAC_KEY("unsupported_msg_type"), /*last=*/true);
@@ -154,10 +163,11 @@ void JsonSerializer::serialize(const Message& msg, Print& out) {
 }
 
 namespace {
+// 固定長バッファへ書く Print。溢れた分は捨てる（バッファ外へは書かない）。
+// シリアライザが Print に使うのは write(uint8_t) / write(const char*, size_t)（→ write(const uint8_t*, size_t)）/ print(char) だけで、
+// print(char) は実コアもホストのシムも write(uint8_t) へ流すので write の 2 本で足りる。
 class BufferPrint : public Print {
 public:
-    using Print::write;
-
     BufferPrint(char* buf, size_t cap) : buf_(buf), cap_(cap) {}
 
     size_t total() const { return total_; }
@@ -168,24 +178,24 @@ public:
         return 1;
     }
 
-    size_t write(const uint8_t* data, size_t size) override {
+    // 実コアの Print で仮想なのは write(const uint8_t*, size_t) で、write(const char*, size_t) は
+    // それへ流す非仮想の中継。上書きするのは前者にし、using で char* 版の名前隠しを防ぐ。
+    using Print::write;
+
+    size_t write(const uint8_t* s, size_t size) override {
         total_ += size;
-        if (cap_ == 0 || !data) return size;
+        if (cap_ == 0 || !s) return size;
         const size_t room = (cap_ - 1) - used_;
         const size_t n = (size < room) ? size : room;
-        if (n) {
-            for (size_t i = 0; i < n; ++i) {
-                buf_[used_ + i] = static_cast<char>(data[i]);
-            }
-            used_ += n;
-        }
+        // 終端の NUL 用に 1 バイト残し、実際に収まる分だけコピーする。
+        for (size_t i = 0; i < n; ++i) buf_[used_++] = static_cast<char>(s[i]);
         return size;
     }
 
 private:
-    char* buf_;
+    char*  buf_;
     size_t cap_;
-    size_t used_ = 0;
+    size_t used_  = 0;
     size_t total_ = 0;
 };
 } // namespace
@@ -197,6 +207,7 @@ size_t JsonSerializer::serialize(const Message& msg, char* buf, size_t len, size
     serialize(msg, out);
     if (required) *required = out.total();
     if (len == 0) return 0;
+    // 入ったバイト数（NUL を除く）。切り詰め時も buf[返り値] == '\0' が成り立つ。
     const size_t written = (out.total() < len - 1) ? out.total() : (len - 1);
     buf[written] = '\0';
     return written;

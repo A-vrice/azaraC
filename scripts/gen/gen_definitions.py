@@ -2,6 +2,7 @@
 # azaraC - scripts/gen/gen_definitions.py
 # azarashi（現在の環境にインストール済み）から src/definition/*.h を生成する。
 # 使い方: pip install azarashi==<version>; python scripts/gen/gen_definitions.py [--out-dir src/definition]
+# update-definitions 用の分割経路: --dump-json で抽出だけ、--from-json で検証済み JSON から描画だけを行う。
 
 import argparse
 import importlib
@@ -11,7 +12,20 @@ import sys
 import time
 
 sys.path.insert(0, os.path.dirname(__file__))
-from strategy import choose, key_type, uint_type, factor_parents, PARENT_NONE
+from definition_json import (
+    FORMAT,
+    FORMAT_VERSION,
+    MAX_JSON_BYTES,
+    canonical_json,
+    decode_definition_json,
+    validate_definition_data,
+)
+from strategy import PARENT_NONE, choose, factor_parents, key_type
+
+# 生成ヘッダが準拠する仕様の版数。azarashi の版とは独立に、レビュアーが
+# 「どの仕様に追随した更新か」を git diff だけで判断できるようにする（H1/M8）。
+# 仕様を改訂したらここを更新する（生成ヘッダにも同じ行が出る）。
+SPEC_BASELINE = "IS-QZSS-DCR-017 / IS-QZSS-DCX-004 Rev.004 / EWSS CAMF Issue 1.2"
 
 GUARD_MAP = {
     "qzss_dcr_jma_eew_forecast_region": "AZARAC_ENABLE_EEW",
@@ -43,7 +57,7 @@ GUARD_MAP = {
     "qzss_dcr_jma_typhoon_scale_category": "AZARAC_ENABLE_TYPHOON",
     "qzss_dcr_jma_marine_forecast_region": "AZARAC_ENABLE_MARINE",
     "qzss_dcr_jma_marine_warning_code": "AZARAC_ENABLE_MARINE",
-    "qzss_dcr_jma_notification_on_disaster_prevention": "(AZARAC_ENABLE_EEW || AZARAC_ENABLE_HYPOCENTER)",
+    "qzss_dcr_jma_notification_on_disaster_prevention": "(AZARAC_ENABLE_EEW || AZARAC_ENABLE_HYPOCENTER || AZARAC_TSUNAMI_NOTIFICATION_LABELS)",
     "qzss_dcx_camf_a1_message_type": "AZARAC_ENABLE_DCX_CAMF",
     "qzss_dcx_camf_a2_country_region_name": "AZARAC_ENABLE_DCX_CAMF",
     "qzss_dcx_camf_a3_provider_identifier": "AZARAC_ENABLE_DCX_CAMF",
@@ -214,9 +228,17 @@ def find_def_path():
     import azarashi.definitions as d
     return os.path.dirname(d.__file__)
 
+def _raise_package_scan_error(modname):
+    raise RuntimeError(f"failed to import definition package while scanning: {modname}")
+
+
 def iter_definition_modules(base_path):
     """Every module under azarashi.definitions, at any depth."""
-    for _, modname, _ in pkgutil.walk_packages([base_path], BASE_MOD + "."):
+    # pkgutil.walk_packages は onerror なしだと ImportError を握り潰す。
+    # 見えなくなった package を定義廃止と誤認しないよう、失敗は必ず生成エラーにする。
+    for _, modname, _ in pkgutil.walk_packages(
+        [base_path], BASE_MOD + ".", onerror=_raise_package_scan_error
+    ):
         yield modname
 
 def tables_of(modname):
@@ -235,6 +257,77 @@ def tables_of(modname):
             continue
         yield varname, obj
 
+def extract_definitions():
+    """azarashi から描画に必要なスカラーデータだけを JSON 形式へ写す。
+
+    ラベル値は従来の描画器が行っていた `str()` 正規化をここで済ませる。
+    これにより信頼境界を越える値は、整数キーと文字列ラベルだけになる。
+    ルックアップ戦略（strategy.py）はここでは決めず、描画側がキー集合から選ぶ。
+    """
+    base_path = find_def_path()
+    ver = get_azarashi_version()
+    tables = []
+    for modname in iter_definition_modules(base_path):
+        try:
+            for varname, obj in tables_of(modname):
+                entries = []
+                for key, value in obj.items():
+                    if not isinstance(key, int) or isinstance(key, bool):
+                        continue
+                    if not isinstance(value, (str, int, float)):
+                        continue
+                    entries.append({"key": key, "value": str(value)})
+                undefined = getattr(obj, "undefined", None)
+                tables.append({
+                    "module": modname,
+                    "name": varname,
+                    "undefined": None if undefined is None else str(undefined),
+                    "entries": sorted(entries, key=lambda entry: entry["key"]),
+                })
+        # 途中失敗を欠損 JSON にしない。新版でモジュールや表そのものが無くなった場合は
+        # iter_definition_modules / tables_of の結果に現れないだけなので、廃止と区別できる。
+        except Exception as e:  # noqa: BLE001
+            raise RuntimeError(f"failed to extract definitions from {modname}: {e}") from e
+    tables.sort(key=lambda table: (table["module"], table["name"]))
+    return {
+        "format": FORMAT,
+        "format_version": FORMAT_VERSION,
+        "azarashi_version": ver,
+        "tables": tables,
+    }
+
+def load_definition_data(path):
+    with open(path, "rb") as source:
+        raw = source.read(MAX_JSON_BYTES + 1)
+    data = decode_definition_json(raw)
+    validate_definition_data(data)
+    return data
+
+def render_rows(data):
+    for table in data["tables"]:
+        entries = {entry["key"]: entry["value"] for entry in table["entries"]}
+        yield (
+            table["module"],
+            table["name"],
+            entries,
+            table["undefined"] is not None,
+        )
+
+def write_version_marker(ver):
+    repo_root = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+    write_file(os.path.join(repo_root, ".azarashi-version"), ver + "\n")
+
+def dump_definitions_json(path):
+    data = extract_definitions()
+    validate_definition_data(data)
+    write_file(path, canonical_json(data))
+    write_version_marker(data["azarashi_version"])
+    entries = sum(len(table["entries"]) for table in data["tables"])
+    print(
+        f"Extracted {len(data['tables'])} tables / {entries} entries "
+        f"(azarashi {data['azarashi_version']})"
+    )
+
 def escape(s):
     return (str(s).replace("\\", "\\\\")
                   .replace('"', '\\"')
@@ -252,10 +345,16 @@ def c_str_literal(s):
 # 両半分を FlashString の共有 RAM バッファで連結するので SRAM は増えない。
 # 素のレイアウトが既定のまま: 分割が実際にバイト数を減らすときだけそちらを選ぶ。
 
-def _pool_decl(guard, name, strings):
+# テーブル行に入るプールオフセットは uint16_t。入力 JSON は圧縮前の大きさで
+# 制限せず、描画後に実際に行へ入るオフセットだけをここで止める。
+MAX_POOL_OFFSET = 0xFFFF
+
+def _pool_decl(guard, name, strings, offset_limit=None):
     """NUL 区切りのプールリテラルと、各ラベルの {offset, len}。"""
     parts, offsets, cur = [], {}, 0
     for key, s in strings:
+        if offset_limit is not None and cur > offset_limit:
+            raise ValueError(f"{guard}_{name} pool offset {cur} exceeds uint16_t range")
         b = s.encode('utf-8')
         parts.append(escape(s) + "\\000")
         offsets[key] = (cur, len(b))
@@ -285,7 +384,9 @@ def _grand_fragments(guard, parents):
              - sum(len(g.encode('utf-8')) + 1 for g in plan["parents"]))
     if saved <= len(parents) + 2 * len(plan["parents"]) + GRAND_MIN_GAIN:
         return None
-    ppool, poffs = _pool_decl(guard, "GRAND_POOL", list(enumerate(plan["parents"])))
+    ppool, poffs = _pool_decl(
+        guard, "GRAND_POOL", list(enumerate(plan["parents"])), offset_limit=MAX_POOL_OFFSET
+    )
     decls = [ppool,
              f"struct {guard}_GRAND_Entry {{ uint16_t offset; }};",
              f"static const {guard}_GRAND_Entry {guard}_GRAND_TABLE[] AZARAC_PROGMEM = {{",
@@ -316,7 +417,9 @@ def _fragment_section(guard, plan, positional, kt, ptr):
         order3 = _shift(order2, gplan["order"])
     else:
         gdecls, gpool, gsel, middle, order3 = [], None, None, plan["parents"], None
-    ppool, poffs = _pool_decl(guard, "PARENT_POOL", list(enumerate(middle)))
+    ppool, poffs = _pool_decl(
+        guard, "PARENT_POOL", list(enumerate(middle)), offset_limit=MAX_POOL_OFFSET
+    )
     if grand:
         decls = [ppool, *gdecls,
                  f"struct {parent} {{ uint16_t offset; uint8_t grand; }};",
@@ -385,7 +488,9 @@ def avr_label_storage(guard, kt, keys, entries, ptr, as_cstr=False):
     plain = (f"azarac_pgm_copy(AZARAC_PGM_PTR({guard}_POOL) + off)" if as_cstr
              else f"azarac_pgm_view_z(AZARAC_PGM_PTR({guard}_POOL) + off)")
     ret = ".data()" if as_cstr else ""
-    pool, offs = _pool_decl(guard, "POOL", [(k, children[k]) for k in keys])
+    pool, offs = _pool_decl(
+        guard, "POOL", [(k, children[k]) for k in keys], offset_limit=MAX_POOL_OFFSET
+    )
     decls = [pool]
     fetch = [f"uint16_t off = {_read(entry, 'offset', ptr, 'uint16_t')};"]
     if plan:
@@ -414,7 +519,10 @@ def avr_positional_label_storage(guard, table, ptr):
     plan = factor_parents(labels)
     children = plan["children"] if plan else labels
     entry = f"{guard}_Entry"
-    pool, offs = _pool_decl(guard, "POOL", [(i, children.get(i, "")) for i in range(len(table))])
+    pool, offs = _pool_decl(
+        guard, "POOL", [(i, children.get(i, "")) for i in range(len(table))],
+        offset_limit=MAX_POOL_OFFSET,
+    )
     decls = [pool]
     fetch = [f"uint16_t off = {_read(entry, 'offset', ptr, 'uint16_t')};"]
     if plan:
@@ -494,16 +602,6 @@ def emit_switch(varname, entries, guard, kt):
         "    }",
         "}",
     ])
-    non_avr_cases = "\n".join(
-        f'        case {k}: return {c_str_literal(v)};' for k, v in sorted(entries.items()))
-    non_avr_body = "\n".join([
-        f"[[nodiscard]] inline constexpr const char* {varname}_lookup({kt} id) noexcept {{",
-        "    switch (id) {",
-        non_avr_cases,
-        "        default: return nullptr;",
-        "    }",
-        "}",
-    ])
     # AVR/非AVR 同一テキスト: FlashString.h が非 AVR にも同一署名のアクセサを用意する。
     return avr_body
 
@@ -518,23 +616,15 @@ def emit_switch_optional(varname, entries, guard, kt):
         "    }",
         "}",
     ])
-    non_avr_cases = []
-    for k, v in sorted(entries.items()):
-        if v is not None:
-            byte_len = len(v.encode('utf-8'))
-            non_avr_cases.append(f'        case {k}: return std::string_view{{{c_str_literal(v)}, {byte_len}}};')
-        else:
-            non_avr_cases.append(f'        case {k}: return std::nullopt;')
-    non_avr_body = "\n".join([
-        f"[[nodiscard]] inline constexpr std::optional<std::string_view> {varname}_lookup({kt} id) noexcept {{",
-        "    switch (id) {",
-        *non_avr_cases,
-        "        default: return std::nullopt;",
-        "    }",
-        "}",
-    ])
     # AVR/非AVR 同一テキスト: FlashString.h が非 AVR にも同一署名のアクセサを用意する。
     return avr_body
+
+
+def _array_bound_check(guard, base, size):
+    """AVR のキー型で折り返さない配列上限式。通常は従来テキストを保つ。"""
+    if base + size > 0xFFFF:
+        return f"id < {guard}_BASE || id - {guard}_BASE >= {guard}_SIZE"
+    return f"id < {guard}_BASE || id >= {guard}_BASE + {guard}_SIZE"
 
 
 def emit_array(varname, entries, guard, kt):
@@ -548,6 +638,8 @@ def emit_array(varname, entries, guard, kt):
     cur = 0
     for v in table:
         if v is not None:
+            if cur > MAX_POOL_OFFSET:
+                raise ValueError(f"{guard}_POOL pool offset {cur} exceeds uint16_t range")
             b = v.encode('utf-8')
             pool_parts.append(escape(v) + "\\000")
             offsets.append((cur, len(b)))
@@ -565,21 +657,11 @@ def emit_array(varname, entries, guard, kt):
         ",\n".join(f"    {{{off}u}}" for off, _ in offsets),
         "};",
         f"[[nodiscard]] inline const char* {varname}_lookup({kt} id) noexcept {{",
-        f"    if (id < {guard}_BASE || id >= {guard}_BASE + {guard}_SIZE) return nullptr;",
+        f"    if ({_array_bound_check(guard, base, n)}) return nullptr;",
         f"    azarac_pgm_ptr p = AZARAC_PGM_PTR({guard}_TABLE) + static_cast<size_t>(id - {base}u) * sizeof({guard}_Entry);",
         f"    uint16_t off = azarac_read_word(p, offsetof({guard}_Entry, offset));",
         f"    return azarac_pgm_copy(AZARAC_PGM_PTR({guard}_POOL) + off);",
         "}",
-    ])
-    # 非 AVR: constexpr テーブル + lookup。
-    rows = ",\n    ".join(
-        c_str_literal(v) if v is not None else "nullptr" for v in table)
-    non_avr_body = "\n".join([
-        f"inline constexpr const char* {guard}_TABLE[] = {{",
-        f"    {rows}", "};",
-        f"[[nodiscard]] inline constexpr const char* {varname}_lookup({kt} id) noexcept {{",
-        f"    if (id < {guard}_BASE || id >= {guard}_BASE + {guard}_SIZE) return nullptr;",
-        f"    return {guard}_TABLE[id - {guard}_BASE];", "}",
     ])
     return "\n".join([
         f"inline constexpr {kt} {guard}_BASE = {base};",
@@ -596,22 +678,10 @@ def emit_array_optional(varname, entries, guard, kt):
     decls, fetch = avr_positional_label_storage(guard, table, "p")
     avr_body = "\n".join(decls + [
         f"[[nodiscard]] inline std::optional<std::string_view> {varname}_lookup({kt} id) noexcept {{",
-        f"    if (id < {guard}_BASE || id >= {guard}_BASE + {guard}_SIZE) return std::nullopt;",
+        f"    if ({_array_bound_check(guard, base, n)}) return std::nullopt;",
         f"    azarac_pgm_ptr p = AZARAC_PGM_PTR({guard}_TABLE) + static_cast<size_t>(id - {base}u) * sizeof({guard}_Entry);",
         *[f"    {line}" for line in fetch],
         "}",
-    ])
-    # 非 AVR: ペイロードは const char*（32 ビット環境で 4 B、std::optional<std::string_view> のエントリなら 12 B）。
-    # lookup は optional を返すので、不在（nullptr）と定義済みの空文字列（""）は呼び出し側で区別したまま。
-    rows = ",\n    ".join(
-        c_str_literal(v) if v is not None else "nullptr" for v in table)
-    non_avr_body = "\n".join([
-        f"inline constexpr const char* {guard}_TABLE[] = {{",
-        f"    {rows}", "};",
-        f"[[nodiscard]] inline constexpr std::optional<std::string_view> {varname}_lookup({kt} id) noexcept {{",
-        f"    if (id < {guard}_BASE || id >= {guard}_BASE + {guard}_SIZE) return std::nullopt;",
-        f"    const char* s = {guard}_TABLE[id - {guard}_BASE];",
-        "    return s ? std::optional<std::string_view>(std::string_view{s}) : std::nullopt;", "}",
     ])
     return "\n".join([
         f"inline constexpr {kt} {guard}_BASE = {base};",
@@ -651,22 +721,6 @@ def emit_bsearch(varname, entries, guard, kt):
         "    return nullptr;",
         "}",
     ])
-    # 非 AVR: constexpr テーブル + 二分探索。
-    rows = "\n".join(f'    {{{k}u, {c_str_literal(entries[k])}}},' for k in keys)
-    non_avr_body = "\n".join([
-        f"struct {guard}_Entry {{ {kt} id; const char* label; }};",
-        f"inline constexpr {guard}_Entry {guard}_TABLE[] = {{",
-        rows + "};",
-        f"[[nodiscard]] inline constexpr const char* {varname}_lookup({kt} id) noexcept {{",
-        f"    {idx_type} lo = 0, hi = {n};",
-        "    while (lo < hi) {",
-        f"        {idx_type} mid = static_cast<{idx_type}>(lo + (hi - lo) / 2);",
-        f"        if ({guard}_TABLE[mid].id == id) return {guard}_TABLE[mid].label;",
-        f"        if ({guard}_TABLE[mid].id < id) lo = mid + 1;",
-        "        else hi = mid;",
-        "    }",
-        "    return nullptr;", "}",
-    ])
     # AVR/非AVR 同一テキスト: FlashString.h が非 AVR にも同一署名のアクセサを用意する。
     return avr_body
 
@@ -701,27 +755,6 @@ def emit_bsearch_optional(varname, entries, guard, kt):
         "    }",
         "    return std::nullopt;",
         "}",
-    ])
-    # 非 AVR: ペイロードは const char* で、幅は emit_bsearch と同じ。
-    # lookup は引き続き std::optional<std::string_view> を返す。
-    # 二分探索では「鍵が無い」自体が不在の合図なので nullptr 行は要らない。
-    rows = "\n".join(f'    {{{k}u, {c_str_literal(entries[k])}}},' for k in keys)
-    non_avr_body = "\n".join([
-        f"struct {guard}_Entry {{ {kt} id; const char* label; }};",
-        f"inline constexpr {guard}_Entry {guard}_TABLE[] = {{",
-        rows + "};",
-        f"[[nodiscard]] inline constexpr std::optional<std::string_view> {varname}_lookup({kt} id) noexcept {{",
-        f"    {idx_type} lo = 0, hi = {n};",
-        "    while (lo < hi) {",
-        f"        {idx_type} mid = static_cast<{idx_type}>(lo + (hi - lo) / 2);",
-        f"        if ({guard}_TABLE[mid].id == id) {{",
-        f"            const char* s = {guard}_TABLE[mid].label;",
-        "            return s ? std::optional<std::string_view>(std::string_view{s}) : std::nullopt;",
-        "        }",
-        f"        if ({guard}_TABLE[mid].id < id) lo = mid + 1;",
-        "        else hi = mid;",
-        "    }",
-        "    return std::nullopt;", "}",
     ])
     # AVR/非AVR 同一テキスト: FlashString.h が非 AVR にも同一署名のアクセサを用意する。
     return avr_body
@@ -804,6 +837,7 @@ def build_header(modname, varname, entries, ver, all_varnames, obj=None, use_opt
     return (
         f"#pragma once\n"
         f"// AUTO-GENERATED from azarashi {ver} — do not edit\n"
+        f"// Specs: {SPEC_BASELINE}\n"
         f"// {modname} → {varname}: {len(keys)} entries, strategy {strat}\n"
         f"// Unknown id returns nullptr — callers MUST null-check.\n\n"
         f"#if defined(__AVR__)\n"
@@ -840,30 +874,33 @@ def write_file(path, text):
                 raise
             time.sleep(0.2 * (attempt + 1))
 
-def run(out_dir):
+def render_definitions(data, out_dir, write_version=True):
+    """検証済み JSON データから src/definition/*.h を描画する。"""
+    validate_definition_data(data)
     os.makedirs(out_dir, exist_ok=True)
-    base_path = find_def_path()
-    ver = get_azarashi_version()
+    ver = data["azarashi_version"]
+    tables = list(render_rows(data))
 
-    # パス 1: 生成される変数名をすべて集め、build_header が _en 兄弟を見つけられるようにする。
-    modules = list(iter_definition_modules(base_path))
-    tables = []
-    for modname in modules:
-        try:
-            tables.extend((modname, varname, obj) for varname, obj in tables_of(modname))
-        # azarashi 側の import 例外は種類を問わないので、1 モジュールの失敗で全体を止めず警告で続行する。
-        except Exception as e:  # noqa: BLE001
-            print(f"[WARN] skip {modname}: {e}", file=sys.stderr)
-    all_varnames = {varname for _, varname, _ in tables}
+    # build_header が _en 兄弟を見つけられるように、生成される変数名を先に集める。
+    all_varnames = {varname for _, varname, _, _ in tables}
 
     generated = []
-    for modname, varname, obj in tables:
-        hdr = build_header(modname, varname, obj, ver, all_varnames, obj)
+    rendered = []
+    for modname, varname, entries, use_optional in tables:
+        hdr = build_header(
+            modname, varname, entries, ver, all_varnames,
+            use_optional_override=use_optional,
+        )
         if hdr is None:
             print(f"[SKIP] {varname}: no integer keys", file=sys.stderr)
             continue
-        write_file(os.path.join(out_dir, f"{varname}.h"), hdr)
+        rendered.append((varname, hdr))
         generated.append(varname)
+
+    # すべての描画が成功してから書き込む。途中のテーブルで失敗したときに、
+    # 一部だけ新しいヘッダと旧い _index.h / 版マーカーが混在するのを防ぐ。
+    for varname, hdr in rendered:
+        write_file(os.path.join(out_dir, f"{varname}.h"), hdr)
 
     # _index.h: 手書きヘッダを最後に置き、生成分はアルファベット順のまま保つ。
     # 手書きは manual/ に置き、「src/definition/ 直下はすべて生成物」を成り立たせる。
@@ -889,6 +926,7 @@ def run(out_dir):
     idx = (
         "#pragma once\n"
         f"// AUTO-GENERATED from azarashi {ver} — do not edit\n"
+        f"// Specs: {SPEC_BASELINE}\n"
         f"// {len(generated)} generated + {len(extra_headers)} hand-written definition headers\n"
         "\n"
         + "\n".join(f'#include "{a}.h"' for a in sorted(generated))
@@ -896,13 +934,24 @@ def run(out_dir):
         + extra_includes
     )
     write_file(os.path.join(out_dir, "_index.h"), idx)
-    # version marker (write to repo root, relative to script location)
-    repo_root = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
-    write_file(os.path.join(repo_root, ".azarashi-version"), ver + "\n")
+    if write_version:
+        write_version_marker(ver)
     print(f"Generated {len(generated)} headers + _index.h  (azarashi {ver})")
+
+def run(out_dir):
+    data = extract_definitions()
+    render_definitions(data, out_dir)
 
 if __name__ == "__main__":
     parser = argparse.ArgumentParser()
+    mode = parser.add_mutually_exclusive_group()
+    mode.add_argument("--dump-json", metavar="PATH", help="extract azarashi definitions as JSON and stop")
+    mode.add_argument("--from-json", metavar="PATH", help="render headers from validated definition JSON")
     parser.add_argument("--out-dir", default="src/definition")
     args = parser.parse_args()
-    run(args.out_dir)
+    if args.dump_json:
+        dump_definitions_json(args.dump_json)
+    elif args.from_json:
+        render_definitions(load_definition_data(args.from_json), args.out_dir)
+    else:
+        run(args.out_dir)

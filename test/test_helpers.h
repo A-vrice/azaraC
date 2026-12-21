@@ -276,4 +276,100 @@ inline uint32_t daysFromCivil(uint32_t y, uint32_t m, uint32_t d) {
     return TestDecoder::testDaysFromCivil(y, m, d);
 }
 
+// QZQSM (MT=43) フレームビルダー — テストを仕様の言葉で書くための最小限の道具。
+// 実電文のゴールデンテスト（$QZQSM,... を直書きするもの）はここを使わない:
+// ビルダーの誤りをテスト自身が写し取らないよう、独立したオラクルとして残す。
+// inline にするのは、カテゴリ無効ビルドで未使用になっても警告を出さないため（Makefile の -Werror 解析ターゲット）。
+
+// MT=43 の骨格: プリアンブル / MT / report_classification / 災害カテゴリ / report_time(MDHM) / バージョン。
+// month=0 は「月なし（DHM のみ）」で、report_time の日が不正なら時刻は未解決になる。
+inline void beginMt43Frame(uint8_t* bits, uint8_t category,
+                           uint8_t month = 0, uint8_t day = 0,
+                           uint8_t hour = 0, uint8_t minute = 0,
+                           uint8_t report_classification = 1) {
+    memset(bits, 0, 32);
+    setBits(bits, 0, 8, 0x53);                     // プリアンブル
+    setBits(bits, 8, 6, 43);                       // MT
+    setBits(bits, 14, 3, report_classification);
+    setBits(bits, 17, 4, category);
+    setBits(bits, 21, 4, month);                   // report_time
+    setBits(bits, 25, 5, day);
+    setBits(bits, 30, 5, hour);
+    setBits(bits, 35, 6, minute);
+    setBits(bits, 214, 6, 1);                      // バージョン（仕様値）
+}
+
+// [226..249] に CRC-24Q を書いて 1 フレームを完成させる。
+inline void finishFrame(uint8_t* bits) {
+    setBits(bits, 226, 24, crc24qRef(bits, 226));
+}
+
+// 津波の到着時刻サブフィールド Ta（12 bit）= nextday(1) + hour(5) + minute(6)。
+inline uint16_t arrivalRaw(uint8_t next_day, uint8_t hour, uint8_t minute) {
+    return static_cast<uint16_t>(((next_day & 0x1u) << 11) |
+                                 ((hour & 0x1Fu) << 6) |
+                                  (minute & 0x3Fu));
+}
+
+// UTC の unix 秒。期待値を日付で読めるようにする。
+inline uint32_t utcUnix(uint32_t y, uint32_t m, uint32_t d, uint32_t h, uint32_t min) {
+    return daysFromCivil(y, m, d) * 86400u + h * 3600u + min * 60u;
+}
+
+// 津波（カテゴリ 5）のエントリ i: Ta(12) + Th(4) + Pl(10)。
+inline void putTsunamiEntry(uint8_t* bits, uint8_t i, uint16_t raw, uint8_t height, uint16_t region) {
+    const uint16_t off = static_cast<uint16_t>(84 + i * 26);
+    setBits(bits, off, 12, raw);
+    setBits(bits, off + 12, 4, height);
+    setBits(bits, off + 16, 10, region);
+}
+
+// 北西太平洋津波（カテゴリ 6）のエントリ i: Ta(12) + Th(9) + Pl(7)。
+inline void putNwPacEntry(uint8_t* bits, uint8_t i, uint16_t raw, uint16_t height, uint8_t region) {
+    const uint16_t off = static_cast<uint16_t>(56 + i * 28);
+    setBits(bits, off, 12, raw);
+    setBits(bits, off + 12, 9, height);
+    setBits(bits, off + 21, 7, region);
+}
+
+// EEW（カテゴリ 1）の予報区 region（1..80）を対象にする。予報区 i は bit 130 + (i-1)。
+// 範囲外は隣のフィールド（region=0 なら intensity_upper）を壊すので、呼び出し側の誤りをここで止める。
+inline void putEewRegion(uint8_t* bits, uint8_t region) {
+    assert(region >= 1 && region <= 80);
+    setBits(bits, static_cast<uint16_t>(130 + (region - 1)), 1, 1);
+}
+
+// 気象（カテゴリ 10）のエントリ i: Ww(5) + 予報区(19)。オフセット 56 + 24*i。
+inline void putWeatherEntry(uint8_t* bits, uint8_t i, uint8_t sub_category, uint32_t region) {
+    const uint16_t off = static_cast<uint16_t>(56 + i * 24);
+    setBits(bits, off, 5, sub_category);
+    setBits(bits, off + 5, 19, region);
+}
+
+// 洪水（カテゴリ 11）のエントリ i: Lv(4) + 予報区(40)。オフセット 53 + 44*i（44 bit なので 2 回に分けて置く）。
+// region が 40 bit を超えると、黙って切り詰めずに誤りとして止める。
+inline void putFloodEntry(uint8_t* bits, uint8_t i, uint8_t warning_level, uint64_t region) {
+    assert(region <= 0xFFFFFFFFFFull);
+    const uint16_t off = static_cast<uint16_t>(53 + i * 44);
+    setBits(bits, off, 4, warning_level);
+    setBits(bits, off + 4, 24, static_cast<uint32_t>((region >> 16) & 0xFFFFFFu));
+    setBits(bits, off + 28, 16, static_cast<uint32_t>(region & 0xFFFFu));
+}
+
+// 海上（カテゴリ 14）のエントリ i: Dw(5) + 予報区(14)。オフセット 53 + 19*i。
+inline void putMarineEntry(uint8_t* bits, uint8_t i, uint8_t warning_code, uint16_t region) {
+    const uint16_t off = static_cast<uint16_t>(53 + i * 19);
+    setBits(bits, off, 5, warning_code);
+    setBits(bits, off + 5, 14, region);
+}
+
+// ビット列を 1 フレームとして復号する（NMEA を経由しない）。
+inline bool decodeMt43Bits(const uint8_t* bits, Message& msg, uint32_t report_unix, uint8_t svid = 190) {
+    Frame frame{};
+    memcpy(frame.bits, bits, sizeof(frame.bits));
+    frame.svid = svid;
+    Decoder dec;
+    return dec.decode(frame, msg, report_unix);
+}
+
 #endif // TEST_HELPERS_H

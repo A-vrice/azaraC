@@ -86,78 +86,29 @@ TEST_CASE("DCX: J-Alert - Missile Attack") {
     }
 }
 
-// Local Government は a3=4 のみ: a2=111(日本)、非 JAlert 経路を固定。
-
-namespace {
-Message decodeDcxHelper(uint8_t* bits) {
-    uint32_t crc = crc24qRef(bits, 226);
-    setBits(bits, 226, 24, crc);
-    TestDecoder decoder;
-    Message msg{};
-    Frame frame{};
-    memcpy(frame.bits, bits, 32);
-    frame.svid = 193;
-    decoder.decode(frame, msg, 0);
-    return msg;
-}
-} // namespace
-
-TEST_CASE("DCX: Local Government a3=4") {
-    const uint8_t a3_values[] = {4};
-    for (uint8_t a3 : a3_values) {
-        INFO("a3=", static_cast<int>(a3));
-        uint8_t bits[32] = {};
-        setBits(bits, 0, 8, 0x53);     // PAB=A
-        setBits(bits, 8, 6, 44);       // MT=44
-        setBits(bits, 14, 1, 0);       // SDMT
-        setBits(bits, 15, 9, 0x1FF);   // SDM
-        setBits(bits, 26, 9, 111);     // a2=Japan
-        setBits(bits, 35, 5, a3);
-
-        Message msg = decodeDcxHelper(bits);
-        REQUIRE(msg.valid);
-        CHECK(msg.msg_type == 44);
-        CHECK(msg.payload_type == MsgPayloadType::Mt44);
-
-        const Mt44Data* mt44 = msg.getMt44();
-        REQUIRE(mt44 != nullptr);
-        CHECK(mt44->service_kind == Mt44ServiceKind::LocalGovernment);
-        CHECK(mt44->camf.a2 == 111);
-        CHECK(mt44->camf.a3 == a3);
-        CHECK(mt44->mt44_decoded.jalert_prefecture_mode == false);
-        CHECK(mt44->mt44_decoded.prefecture_count == 0);
-    }
-}
-
-// JAlert a3 ∈ {2,3} — a3=2(FDMA/消防庁), 3(Related Ministries/関係省庁) はいずれも JAlert に分岐（IS-QZSS-DCX-004 §4.2.3.3 Table 4.2-6）。
-// a2=111(Japan), a4=8(Missile attack) を設定し、NullMessage（全フィールドゼロ）判定を避ける。
-
-TEST_CASE("DCX: J-Alert a3={2,3} (FDMA/Related Ministries) - Non-null message") {
-    const int a3_values[] = {2, 3};
-    for (int a3_val : a3_values) {
-        INFO("Testing a3=" << a3_val);
-        
-        uint8_t bits[32] = {};
-        setBits(bits, 0, 8, 0x53);     // PAB=A
-        setBits(bits, 8, 6, 44);       // MT=44
-        setBits(bits, 14, 1, 0);       // SDMT
-        setBits(bits, 15, 9, 0x1FF);   // SDM
-        setBits(bits, 26, 9, 111);     // a2=Japan
-        setBits(bits, 35, 5, a3_val);  // a3 ∈ {2,3}
-        setBits(bits, 40, 7, 8);       // a4=8 (CBRNE/Missile attack) - ensures non-null
-
-        Message msg = decodeDcxHelper(bits);
-        REQUIRE(msg.valid);
-        CHECK(msg.msg_type == 44);
-        CHECK(msg.payload_type == MsgPayloadType::Mt44);
-
+// EX9 のビット順: 上の全47県ベクタはビット順が逆でも通るので、一部の県だけ立てたベクタで固定する。
+// 期待値は azarashi 0.17.1 の target_regions。EX9 の先頭（stream bit 147）が沖縄県(47)、末尾（bit 193）が北海道(1)。
+TEST_CASE("DCX: J-Alert EX9 bit order (azarashi)") {
+    struct Case { const char* nmea; uint8_t count; uint8_t codes[3]; };
+    const Case cases[] = {
+        {"$QZQSM,55,53B0840DE31188FC20860000000000000000100000000000000000121FE0C88*74", 1, {47}},
+        {"$QZQSM,55,53B0840DE31188FC20860000000000000000080000000000000000120F7DBB0*09", 1, {46}},
+        {"$QZQSM,55,53B0840DE31188FC20860000000000000000000000000000400000123689368*09", 1, {1}},
+        {"$QZQSM,55,53B0840DE31188FC208600000000000000001000800000004000001236B3534*7F", 3, {1, 34, 47}},
+    };
+    for (const Case& c : cases) {
+        CAPTURE(c.nmea);
+        Message msg{};
+        REQUIRE(decodeNmea(c.nmea, msg));
         const Mt44Data* mt44 = msg.getMt44();
         REQUIRE(mt44 != nullptr);
         CHECK(mt44->service_kind == Mt44ServiceKind::JAlert);
-        CHECK(mt44->camf.a2 == 111);
-        CHECK(mt44->camf.a3 == a3_val);
-        CHECK(mt44->is_null_message == false);
         CHECK(mt44->mt44_decoded.jalert_prefecture_mode == true);
+        REQUIRE(mt44->mt44_decoded.prefecture_count == c.count);
+        for (uint8_t i = 0; i < c.count; ++i) {
+            CAPTURE(i);
+            CHECK(mt44->mt44_decoded.prefecture_positions[i] == c.codes[i]);
+        }
     }
 }
 

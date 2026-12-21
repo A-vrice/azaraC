@@ -10,10 +10,10 @@ void setBits(uint8_t* bits, unsigned start, unsigned len, uint32_t value) {
     }
 }
 
-class FixedFramer : public azaraC::internal::IFramer {
+class FixedFramer : public azaraC::IFramer {
 public:
-    azaraC::internal::Frame frame{};
-    bool feed(uint8_t, azaraC::internal::Frame& out) override { out = frame; return true; }
+    azaraC::Frame frame{};
+    bool feed(uint8_t, azaraC::Frame& out) override { out = frame; return true; }
     void reset() override {}
 };
 }
