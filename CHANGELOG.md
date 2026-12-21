@@ -11,6 +11,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - カスタムフレーマは公開ヘッダ `<IFramer.h>` と `<Frame.h>` の `azaraC::IFramer` / `azaraC::Frame` に切り替える。
 - 南海トラフの集約進捗は `getNankaiBuffer()` ではなく `getNankaiProgress()` で取得する。
+- 南海トラフの集約完了時は本文長が 0 でも `NankaiData::is_aggregated` が `true` になる（`aggregated_len == 0`、`aggregated_text_ptr == nullptr`）。
 - `AZARAC_ENABLE_*` で無効化した MT=43 カテゴリの型とアクセサはコンパイルから除外される。
 - JSON の `schema_version` は 2 → 3。津波の `data.notifications` 追加に加え、ルートの `is_test`（`true`/`false`/`null`）追加、`crc24` の 6 桁大文字 16 進契約、`unsupported_category` の `note` ルート移動、MT=43 の `lat_deg`/`lon_deg` → `lat_d`/`lon_d`・`height_lower`/`height_upper` → `height_lower_m`/`height_upper_m`・`arrival_status` 常時出力・南海トラフ `truncated` bool 化、MT=44 の `a1` + `a1_msg_type_label` 分離・重複 `target_area_code` 削除・`head_to_area` bool 化・`jalert_target.prefectures[].position` → `code`・`data.ex_vn` 統一を含む。
 - `DecodedEllipseCore::azimuth_decideg` は `azimuth_microdeg` に改名され、格納値も10倍のmicrodegreesになる。JSONの `azimuth_deg` 出力は変わらない。

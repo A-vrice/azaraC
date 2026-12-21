@@ -25,7 +25,7 @@ if (parser.getNankaiProgress(key, progress)) {
 未完成ページは `feed()` が出力しないため、受信途中のキーは通常の `Parser` 出力からは作れません。
 進捗を追う側が送信予定の事象を既知として持つか、独自にフレームを復号してキーを作る用途です。
 取得するのは進捗のコピーで、キーが無ければ `false` を返して出力を変更しません。
-完成した本文は、`feed()` が返した `Message` の `getMt43()->getNankai()` で参照します。
+完成した本文は、`feed()` が返した `Message` の `getMt43()->getNankai()` で参照します。v3 では本文長が 0 で完了した場合も `is_aggregated` が `true`（`aggregated_len == 0`、`aggregated_text_ptr == nullptr`）になるため、本文の有無は `aggregated_len > 0` で判定してください。
 本文ポインタの寿命については [API リファレンス](api-reference.md#nankaidata南海トラフ地震)を参照してください。
 
 ### 無効にしたカテゴリの公開型・アクセサ

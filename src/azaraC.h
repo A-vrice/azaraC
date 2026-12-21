@@ -4,8 +4,13 @@
 #error "This tool requires C++17 or later"
 #endif
 
+// .cpp から <Arduino.h> より先に include しても、push_macro/pop_macro で min/max/abs が
+// 消えないよう先に読み込む。
+#if defined(ARDUINO) && ARDUINO >= 1
+#  include <Arduino.h>
+#endif
+
 // Arduino コアが取り込み中に定義するマクロも外へ漏らさないよう、未定義の状態も退避する。
-// .cpp ファイルでは <Arduino.h> を先に include すること（.ino は自動挿入）。
 #if defined(ARDUINO)
 #  pragma push_macro("abs")
 #  pragma push_macro("min")
