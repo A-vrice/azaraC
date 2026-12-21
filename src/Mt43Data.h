@@ -161,6 +161,7 @@ struct SeismicData {
 // 南海トラフ前沿のページ集約。
 // aggregated_text_ptr（is_aggregated のとき）は Parser が静的保持する NankaiPageBuffer::aggregated_text[] への借用で、次の feed()/reset()、updateClock() が時計の世代変更・大きな後退を検出したとき（clearAll）、またはスロット再利用で無効になる（その頃バッファは別の事象を持ち得る）。
 // 呼び出し側は直ちにコピー/シリアライズすること。
+// 手組みで is_aggregated を立てる場合は、aggregated_text_ptr が aggregated_len バイト以上読める範囲を指し、toJson() 等の利用が終わるまでその範囲が生存することを呼び出し側が保証すること。ライブラリ側は ptr の指す範囲の長さを検証できない（aggregated_len は上限へクランプするのみ）。aggregated_len が 0 のときは ptr が nullptr でもよい。
 // Message ごとに AZARAC_NANKAI_MAX_PAGES*18 B のコピーを避けるゼロコピー設計。
 struct NankaiData {
     uint8_t info_code;
@@ -173,8 +174,8 @@ struct NankaiData {
     uint8_t report_day;     // 1-31 (5b)
     uint8_t report_hour;    // 0-23 (5b)
     uint8_t report_minute;  // 0-59 (6b)
-    const char* aggregated_text_ptr = nullptr;  // 次の feed()/reset() か updateClock() の時計リセットまで
-    uint16_t aggregated_len = 0;
+    const char* aggregated_text_ptr = nullptr;  // 次の feed()/reset() か updateClock() の時計リセットまで。手組み時は aggregated_len バイト以上読めること（上記契約）
+    uint16_t aggregated_len = 0;                // aggregated_text_ptr から読めるバイト数以下であること
     bool is_aggregated = false;
     bool truncated = false;
 };

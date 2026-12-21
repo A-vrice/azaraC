@@ -32,7 +32,7 @@ explicit Parser(IFramer& framer);
 
 コピーとムーブはできません。dedupテーブルや南海トラフのバッファが二重確保になることと、フレーマが呼び出し側の所有であることが理由です。
 
-メモリの目安: ホストの既定構成では 6,616 B（x86_64 -O2 実測）で、静的確保を想定しています。主な内訳は dedup 4 KB と南海トラフ集約バッファ 2 個です。AVRプリセットでは約0.7 KBです。`feed()` のスタック使用量は実測でhost -Osが最大808 B、AVRプリセットが最大259 Bです（JSON出力は別の経路でhost 1,600 B）。
+メモリの目安: ホストの既定構成では 6,616 B（x86_64 -O2 実測）で、静的確保を想定しています。主な内訳は dedup 4 KB と南海トラフ集約バッファ 2 個です。AVRプリセットでは約0.7 KBです。`feed()` のスタック使用量は`-fstack-usage`のフレーム合計でhost -Osが約1,032 B、AVRプリセットが約429 Bです（JSON出力は別の経路です）。
 
 ### feed()
 
@@ -301,13 +301,16 @@ if (s) {
 | `truncated` | `bool` | ページ数上限で本文が打ち切られたかどうか |
 
 `aggregated_text_ptr` はParser内部のバッファを指すポインタで、所有権はありません。有効なのは `feed()` が `true` を返した直後から、次に `feed()` か `reset()` を呼ぶまで、または `updateClock()` が時計の世代変更・大きな後退を検出して集約状態を破棄するまでです。内容はバッファの再利用で上書きされます。`Message` をコピーしてもポインタが複製されるだけで、実体は移りません。残したい場合は、その場でコピーするか `toJson()` で出してください。本文はプロトコルの生バイトで、UTF-8の妥当性は `toJson()` の `text_utf8` 出力でのみ保証されます（不正な並びはU+FFFDに置換）。
+`Message` を手組みして `is_aggregated` を立てる場合は、`aggregated_text_ptr` が `aggregated_len` バイト以上読める範囲を指し、`toJson()` 等の利用が終わるまでその範囲が生存することを呼び出し側が保証してください。ライブラリ側はポインタの指す範囲の長さを検証できません（`aggregated_len` は上限へクランプするのみです）。`aggregated_len` が0のときは `aggregated_text_ptr` が `nullptr` でも構いません。
 
 ```cpp
 if (parser.feed(b, msg)) {
     const Mt43Data* m = msg.getMt43();
     const NankaiData* n = m ? m->getNankai() : nullptr;
     if (n && n->is_aggregated) {
-        text.assign(n->aggregated_text_ptr, n->aggregated_len);  // ここでコピーする
+        if (n->aggregated_len > 0) {
+            text.assign(n->aggregated_text_ptr, n->aggregated_len);  // ここでコピーする
+        }
     }
 }
 ```
