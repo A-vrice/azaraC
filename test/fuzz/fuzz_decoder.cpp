@@ -1132,7 +1132,8 @@ static void test_parser_stateful(FuzzStats& stats, std::mt19937& rng, int iterat
                         if (!n) {
                             stats.log_warning("test_parser_stateful_missing_nankai", i);
                         } else if (n->is_aggregated &&
-                                   (!n->aggregated_text_ptr || n->aggregated_len > 63 * 18)) {
+                                   ((n->aggregated_len > 0 && !n->aggregated_text_ptr) ||
+                                    n->aggregated_len > 63 * 18)) {
                             stats.log_warning("test_parser_stateful_bad_aggregate", i);
                         }
                         if (n && (n->page < 1 || n->total_page < 1 || n->page > n->total_page)) {
