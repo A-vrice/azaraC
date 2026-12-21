@@ -310,6 +310,8 @@ if (parser.feed(b, msg)) {
     if (n && n->is_aggregated) {
         if (n->aggregated_len > 0) {
             text.assign(n->aggregated_text_ptr, n->aggregated_len);  // ここでコピーする
+        } else {
+            text.clear();
         }
     }
 }
