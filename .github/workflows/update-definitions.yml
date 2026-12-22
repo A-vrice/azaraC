@@ -134,8 +134,8 @@ jobs:
 
       - name: Install required cores
         run: |
-          arduino-cli core install rp2040:rp2040@6.4.0
-          arduino-cli core install esp32:esp32@3.3.13
+          arduino-cli core install rp2040:rp2040@6.5.0
+          arduino-cli core install esp32:esp32@4.0.0
 
       - name: Compile check
         run: |

@@ -199,13 +199,13 @@ jobs:
       matrix:
         include:
           - name: RP2040 Pico
-            core: rp2040:rp2040@6.4.0
+            core: rp2040:rp2040@6.5.0
             fqbn: rp2040:rp2040:rpipico
             additional_urls: https://github.com/earlephilhower/arduino-pico/releases/download/global/package_rp2040_index.json
             build_flags: ""
 
           - name: ESP32-C3
-            core: esp32:esp32@3.3.13
+            core: esp32:esp32@4.0.0
             fqbn: esp32:esp32:esp32c3
             additional_urls: https://raw.githubusercontent.com/espressif/arduino-esp32/gh-pages/package_esp32_index.json
             build_flags: ""
@@ -292,14 +292,14 @@ jobs:
         include:
           - name: RP2350 Pico 2
             slug: pico2
-            core: rp2040:rp2040@6.4.0
+            core: rp2040:rp2040@6.5.0
             fqbn: rp2040:rp2040:rpipico2
             additional_urls: https://github.com/earlephilhower/arduino-pico/releases/download/global/package_rp2040_index.json
             build_flags: ""
 
           - name: ESP32-S3
             slug: esp32s3
-            core: esp32:esp32@3.3.13
+            core: esp32:esp32@4.0.0
             fqbn: esp32:esp32:esp32s3
             additional_urls: https://raw.githubusercontent.com/espressif/arduino-esp32/gh-pages/package_esp32_index.json
             build_flags: ""
@@ -334,7 +334,7 @@ jobs:
 
           - name: RP2040 Pico W
             slug: picow
-            core: rp2040:rp2040@6.4.0
+            core: rp2040:rp2040@6.5.0
             fqbn: rp2040:rp2040:rpipicow
             additional_urls: https://github.com/earlephilhower/arduino-pico/releases/download/global/package_rp2040_index.json
             build_flags: ""
