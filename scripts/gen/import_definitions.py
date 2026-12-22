@@ -1,11 +1,15 @@
 """Import only validated definition artifacts from the generation pipeline."""
 
 import argparse
+import gzip
+import io
 import os
 import re
 import shutil
+import stat
 import sys
 import tarfile
+import zlib
 from pathlib import Path
 
 from definition_json import (
@@ -23,6 +27,45 @@ JSON_DATA = "definitions.json"
 MAX_ARTIFACT_MEMBERS = 512
 MAX_JSON_ARTIFACT_BYTES = MAX_JSON_BYTES + 1024
 MAX_RENDERED_ARTIFACT_BYTES = 8 * 1024 * 1024
+MAX_COMPRESSED_JSON_ARTIFACT_BYTES = 1 * 1024 * 1024
+MAX_COMPRESSED_RENDERED_ARTIFACT_BYTES = 4 * 1024 * 1024
+MAX_STREAM_OVERHEAD_BYTES = 1024 * 1024
+GZIP_CHUNK_SIZE = 64 * 1024
+
+
+def read_bounded_gzip_stream(archive_path, max_compressed_bytes, max_stream_bytes):
+    """Read and decompress a regular gzip archive within strict byte limits."""
+    if max_compressed_bytes < 0 or max_stream_bytes < 0:
+        raise ValueError("Definition artifact size limits must be non-negative")
+    flags = os.O_RDONLY | getattr(os, "O_NOFOLLOW", 0) | getattr(os, "O_NONBLOCK", 0)
+    fd = os.open(archive_path, flags)
+    with os.fdopen(fd, "rb") as raw:
+        st = os.fstat(raw.fileno())
+        if not stat.S_ISREG(st.st_mode):
+            raise ValueError(f"Definition artifact is not a regular file: {archive_path}")
+        if st.st_size > max_compressed_bytes:
+            raise ValueError(
+                f"Definition artifact compressed data exceeds {max_compressed_bytes} bytes"
+            )
+        compressed = raw.read(max_compressed_bytes + 1)
+    if len(compressed) > max_compressed_bytes:
+        raise ValueError(
+            f"Definition artifact compressed data exceeds {max_compressed_bytes} bytes"
+        )
+
+    decompressed = bytearray()
+    with gzip.GzipFile(fileobj=io.BytesIO(compressed), mode="rb") as gz:
+        while True:
+            remaining = max_stream_bytes - len(decompressed)
+            chunk = gz.read(min(GZIP_CHUNK_SIZE, remaining + 1))
+            if not chunk:
+                break
+            decompressed.extend(chunk)
+            if len(decompressed) > max_stream_bytes:
+                raise ValueError(
+                    f"Definition artifact stream exceeds {max_stream_bytes} bytes"
+                )
+    return bytes(decompressed)
 
 
 # tar の走査でも gzip 展開は進むため、メンバーごとのヘッダを読んだ時点で
@@ -55,7 +98,12 @@ def check_version(archive, members, expected_version):
 
 def import_definitions(archive_path, root, expected_version):
     """Import the rendered-header artifact in the write-enabled pr job."""
-    with tarfile.open(archive_path, "r:gz") as archive:
+    stream = read_bounded_gzip_stream(
+        archive_path,
+        MAX_COMPRESSED_RENDERED_ARTIFACT_BYTES,
+        MAX_RENDERED_ARTIFACT_BYTES + MAX_STREAM_OVERHEAD_BYTES,
+    )
+    with tarfile.open(fileobj=io.BytesIO(stream), mode="r:") as archive:
         members = collect_members(
             archive,
             lambda name: name == VERSION or HEADER.fullmatch(name),
@@ -80,7 +128,12 @@ def import_definitions(archive_path, root, expected_version):
 
 def import_definition_json(archive_path, output_path, expected_version):
     """Validate the data-only JSON artifact and write its canonical JSON."""
-    with tarfile.open(archive_path, "r:gz") as archive:
+    stream = read_bounded_gzip_stream(
+        archive_path,
+        MAX_COMPRESSED_JSON_ARTIFACT_BYTES,
+        MAX_JSON_ARTIFACT_BYTES + MAX_STREAM_OVERHEAD_BYTES,
+    )
+    with tarfile.open(fileobj=io.BytesIO(stream), mode="r:") as archive:
         members = collect_members(
             archive,
             lambda name: name in {VERSION, JSON_DATA},
@@ -133,7 +186,7 @@ def main(argv=None):
             print(f"Validated definition JSON: {tables} tables")
         else:
             import_definitions(args.archive, Path.cwd(), args.expected_version)
-    except (OSError, tarfile.TarError, ValueError) as exc:
+    except (OSError, EOFError, zlib.error, tarfile.TarError, ValueError) as exc:
         print(f"import_definitions: error: {exc}", file=sys.stderr)
         return 2
     return 0

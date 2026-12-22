@@ -15,6 +15,7 @@ jobs:
   # ゲートはここでは回さない: 信頼外コードが作業ツリーのテストや Makefile を
   # 書き換え得るため、合否は trusted な checkout を持つ validate ジョブで決める。
   generate:
+    timeout-minutes: 15
     runs-on: ubuntu-latest
     permissions:
       contents: read
@@ -78,6 +79,7 @@ jobs:
   # 後なので、そこにあるテストや Makefile を使って合否を決めない。artifact の JSON は
   # import がスキーマ検証し、そのデータだけを trusted な描画器へ渡してヘッダを生成する。
   validate:
+    timeout-minutes: 30
     needs: generate
     if: needs.generate.outputs.changed == 'true'
     runs-on: ubuntu-latest
@@ -167,6 +169,7 @@ jobs:
   # パースや C++ の描画もここでは実行しない。validate が描画したヘッダと版マーカーを、
   # ファイル名だけ検証して取り込み、PR を作るだけにする。
   pr:
+    timeout-minutes: 10
     needs: [generate, validate]
     if: needs.generate.outputs.changed == 'true'
     runs-on: ubuntu-latest
