@@ -119,6 +119,7 @@ jobs:
           name: rendered-definitions
           path: ${{ runner.temp }}/rendered-definitions.tar.gz
           retention-days: 1
+          overwrite: true
 
       # 既定の GITHUB_TOKEN で作った PR は push では CI が起動せず、pull_request も
       # 「承認待ち」で止まる（GitHub の仕様）。無人実行では誰も承認しないため、
