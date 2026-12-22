@@ -262,6 +262,7 @@ if (s) {
 
 - `regionCount()` … 対象予報区数
 - `regionAt(i)` … 昇順i番目（0始まり）の予報区コード（1..80）。`i >= regionCount()` は0
+- `isAssumedHypocenter()` … 仮定震源による発表なら `true`。仕様は `depth == 10` かつ `magnitude == 10` をその印と定めており、このとき両者は固定値で、実際の深さ10km・M1.0ではない
 - `addRegion(code)` … 予報区コード（1..80）を対象に追加する。範囲外は無視
 
 ### HypocenterData（震源情報）

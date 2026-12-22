@@ -54,7 +54,7 @@ MT=44のルートは `crc24` と `is_test` までで、Aフィールド・拡張
 
 | カテゴリ | ラベル | `data` のキー |
 |---|---|---|
-| 1 | 緊急地震速報 | `long_period_lower/upper`(+`_label`), `notifications[]{code,label}`, `quake_time`, `depth`(+`_label`), `magnitude`(+`_label`), `epicenter`(+`_label`), `intensity_lower/upper`(+`_label`), `regions[]{code,label}` |
+| 1 | 緊急地震速報 | `long_period_lower/upper`(+`_label`), `notifications[]{code,label}`, `quake_time`, `depth`(+`_label`), `magnitude`(+`_label`), `assumed_hypocenter`, `epicenter`(+`_label`), `intensity_lower/upper`(+`_label`), `regions[]{code,label}` |
 | 2 | 震源 | `coords{lat_ns,lat_d,lat_min,lat_sec,lon_ew,lon_d,lon_min,lon_sec}`, `depth`(+`_label`), `magnitude`(+`_label`), `epicenter`(+`_label`), `notifications[]`, `quake_time` |
 | 3 | 震度 | `entries[]{prefecture(+_label),intensity(+_label)}`, `quake_time` |
 | 4 | 南海トラフ地震 | `info_code`(+`_label`), `page`, `total_page`, `truncated`（bool。`is_aggregated` 時は `aggregated_len == 0` でも出力し `text_utf8: ""`）, `text_utf8`（ページ集約後）/ `text_hex[]`（ページ単体） |
@@ -208,6 +208,9 @@ azarashiは同コードを `status: "undefined"` として区別する。
 | `magnitude` 126（震源情報のみ） | `不明(8.0より大きい)` / `Unknown (Over 8.0)` | 範囲の境界 |
 | `depth` 511 / `magnitude` 127 | `不明` / `Unknown` | センチネル |
 | `max_wind` 0 / `max_gust` 0 | `不明` / `Unknown` | センチネル |
+
+緊急地震速報の `assumed_hypocenter` が `true` のときは仮定震源による発表で、`depth` 10 と `magnitude` 10 は固定値である（IS-QZSS-DCR-017 Table 4.1.2-5）。
+`depth_label` / `magnitude_label` は生コードどおり `10km` / `1.0` のまま出るため、表示や規模による絞り込みの前に必ず `assumed_hypocenter` を確認すること。
 
 センチネルは全フィールド共通ではなく、例えば `depth` の0は `0km`、`pressure` の0は `0hPa`、`elapsed` の0は `0時間後` で、それぞれ実値として意味を持つ。
 ただし `number` の0は `typhoon_number` 表（1スタート）に無いため `number_label` は `null` となる。
@@ -477,9 +480,9 @@ azaraCが出さないもの: コード体系の明示（`table`）、単位（`u
 失うのは主にメタ情報で、電文が運んだコード値そのものはほぼ全て残る（`arrival_time_raw`、生の `magnitude`、`ambiguity`、`sd_sdm` 等）。
 未定義コードは `_label: null`、時刻の状態は `unix: null` と `arrival_status` で表す。
 
-### azarashiとの既知の意味論差（仕様準拠電文では実害なし）
+### azarashiとの既知の意味論差
 
-- EEW仮定震源: De=10かつMa=10の「仮定震源」をazarashiは `status:"assumed"` で区別するが、azaraCは区別しない（`depth`/`magnitude` の生コードは残る）。
+- EEW仮定震源: De=10かつMa=10の「仮定震源」をazarashiは深さとマグニチュードの `status:"assumed"` で示し、azaraCは `assumed_hypocenter: true` で示す（`depth`/`magnitude` の生コードとラベルは残る）。
 - 火山 `activity_time` の曖昧さ（Du）: azarashiはDu≥6で時刻をNone、Du≥5で時分を0にするが、azaraCはDuを `activity_time` に適用しない（`ambiguity` は別途出力）。Du≥6でも `unix` が非nullで出るため、消費側は `ambiguity` を見て判断すること。
 - 津波 `Ta=0`: azarashiは00:00を有効な到着時刻として扱うが、azaraCは `Ta` raw=0を未定義コードとして `null` 扱いにする。
 - 暦に存在しない日付: 2/30・4/31・平年2/29等はazarashiが電文拒否（2/29は最寄り閏年）するのに対し、azaraCは `unix: null` の未解決とする（生フィールドは保持。黙って別月日へ正規化しない）。

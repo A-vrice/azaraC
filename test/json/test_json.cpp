@@ -2282,3 +2282,38 @@ TEST_CASE("JSON v3: schema revision invariants (is_test, unsupported_category, a
     }
 #endif
 }
+
+#if (AZARAC_ENABLE_EEW)
+TEST_CASE("JSON Serialization: assumed hypocenter from a live EEW broadcast") {
+    // 2024-01-01 07:56 UTC、能登半島沖。De=10 かつ Ma=10 の仮定震源。
+    Message m{};
+    REQUIRE(decodeNmea("$QZQSM,58,53AC8884FC000324000009F8050A7BDEC00001000000000100000012B66B310*74", m));
+    REQUIRE(m.getMt43() != nullptr);
+    REQUIRE(m.getMt43()->getEew() != nullptr);
+    CHECK(m.getMt43()->getEew()->isAssumedHypocenter());
+    StringPrint sp;
+    internal::JsonSerializer::serialize(m, sp);
+    CHECK(hasField(sp.str(), "\"assumed_hypocenter\":true"));
+    CHECK(hasField(sp.str(), "\"depth\":10"));
+    CHECK(hasField(sp.str(), "\"magnitude\":10"));
+}
+
+TEST_CASE("JSON Serialization: assumed_hypocenter needs both depth 10 and magnitude 10") {
+    struct Case { uint16_t depth; uint8_t magnitude; bool assumed; };
+    const Case cases[] = {{10, 10, true}, {10, 72, false}, {60, 10, false}, {10, 11, false},
+                          {11, 10, false}, {511, 127, false}, {266, 10, false}};
+    for (const auto& c : cases) {
+        CAPTURE(c.depth); CAPTURE(c.magnitude);
+        Message m{};
+        initMt43As(m, 1);
+        EewData* eew = m.getMt43()->getEew();
+        REQUIRE(eew != nullptr);
+        eew->depth = c.depth;
+        eew->magnitude = c.magnitude;
+        CHECK(eew->isAssumedHypocenter() == c.assumed);
+        StringPrint sp;
+        internal::JsonSerializer::serialize(m, sp);
+        CHECK(hasField(sp.str(), c.assumed ? "\"assumed_hypocenter\":true" : "\"assumed_hypocenter\":false"));
+    }
+}
+#endif

@@ -100,6 +100,10 @@ struct EewData {
     // 予報区 80 区を電文 [130..209] のビット配置のまま保持（bit i = 予報区 i+1）。展開配列だと 81 B かかる。
     uint8_t  region_bitmap[10];
 
+    // 仮定震源による発表か。仕様（IS-QZSS-DCR-017 Table 4.1.2-5）は De=10 かつ Ma=10 の組をその印と定める。
+    // true のとき depth / magnitude は固定値で、実際の深さ 10km・M1.0 ではない。
+    bool isAssumedHypocenter() const { return depth == 10u && magnitude == 10u; }
+
     // 対象予報区の個数
     uint8_t regionCount() const {
         uint8_t n = 0;

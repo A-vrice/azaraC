@@ -456,7 +456,7 @@ void Decoder::decodeTyphoon(const uint8_t* b, Message& out, uint32_t report_unix
         if (!typh) return;
     }
     
-    typh->reference_time = extractDHM(b, 53, report_unix);
+    typh->reference_time = extractDHM(b, 53, report_unix, kTyphoonFutureMarginSec);
     typh->ref_type  = getBits(b,  69, 3);
     typh->elapsed   = getBits(b,  80, 7);
     typh->number    = getBits(b,  87, 7);

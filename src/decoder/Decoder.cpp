@@ -255,14 +255,16 @@ LatLon Decoder::extractLatLon(const uint8_t* buf, uint16_t start) {
     return ll;
 }
 
-TimeFields Decoder::extractDHM(const uint8_t* buf, uint16_t start, uint32_t report_unix) {
+TimeFields Decoder::extractDHM(const uint8_t* buf, uint16_t start, uint32_t report_unix,
+                               uint32_t future_margin_sec) {
     uint8_t d = getBits(buf, start,      5);
     uint8_t h = getBits(buf, start +  5, 5);
     uint8_t m = getBits(buf, start + 10, 6);
-    return resolveTime(0, d, h, m, report_unix);
+    return resolveTime(0, d, h, m, report_unix, future_margin_sec);
 }
 
-TimeFields Decoder::resolveTime(uint8_t month, uint8_t day, uint8_t hour, uint8_t minute, uint32_t report_unix) {
+TimeFields Decoder::resolveTime(uint8_t month, uint8_t day, uint8_t hour, uint8_t minute, uint32_t report_unix,
+                                uint32_t future_margin_sec) {
     TimeFields t{month, day, hour, minute, 0};
     // 範囲外（day 1-31 / hour 0-23 / minute 0-59 / month 0-12）はフィールドを 0 化して拒否。
     if (day < 1 || day > 31 || hour > 23 || minute > 59 || (month > 12 && month != 0)) {
@@ -303,9 +305,8 @@ TimeFields Decoder::resolveTime(uint8_t month, uint8_t day, uint8_t hour, uint8_
     }
 
     // 月なし（DHM のみ）: report_unix に最も近い有効な (day,hour,minute) を選ぶ。
-    // 数日の余裕は時計のずれと月境界を吸収する（01/31 23:00 の通報 + 02/01 02:00 の事象 → 2 月）。
+    // future_margin_sec の余裕は時計のずれと月境界を吸収する（01/31 23:00 の通報 + 02/01 02:00 の事象 → 2 月）。
     // 余裕を超えたら古い通報とみなし、直近の過去の出現へ落とす。
-    static constexpr uint32_t MARGIN_SEC = 3u * 86400u;
     uint32_t best_y = y, best_m = m;
     uint64_t best_diff = ~0ull;
     bool have_best = false;
@@ -323,7 +324,7 @@ TimeFields Decoder::resolveTime(uint8_t month, uint8_t day, uint8_t hour, uint8_
         if (diff < best_diff) { best_diff = diff; best_y = cy; best_m = cand_m; have_best = true; }
     }
     if (!have_best) return t;   // 防御: 3 候補すべて暦外（通常は到達しない）
-    if (best_diff <= MARGIN_SEC) {
+    if (best_diff <= future_margin_sec) {
         return finish(best_y, best_m);
     }
 

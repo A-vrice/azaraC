@@ -5,6 +5,16 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [Unreleased]
+
+### Added
+
+- **緊急地震速報の仮定震源フラグ**: `EewData::isAssumedHypocenter()` と、JSONの `data.assumed_hypocenter`（真偽値、常時出力）を追加した。仕様は深さ10km・M1.0の組を仮定震源の印と定めるが、これまでは実際の値と区別できなかった。生コードとラベル、構造体のサイズは変わらない。
+
+### Fixed
+
+- **台風の4〜5日先予報の `reference_time` が約1か月前になる**: 月を持たない日時は、基準から3日を超えて先なら前月とみなしていた。台風だけ7日に広げた（経過時間 `Du` の最大は127時間）。ほかのカテゴリは3日のままである。
+
 ## [3.0.0] - 2026-12-21
 
 ### Migration

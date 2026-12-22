@@ -231,6 +231,13 @@ struct TestDecoder : Decoder {
     }
 #endif
 
+#if (AZARAC_ENABLE_TYPHOON)
+    static void testDecodeTyphoon(const uint8_t* bits, Message& out, uint32_t report_unix) {
+        TestDecoder t;
+        t.decodeTyphoon(bits, out, report_unix);
+    }
+#endif
+
     // 基底クラスで protected static: 直接呼べる
     static TimeFields testResolveArrivalTime(uint16_t raw, uint32_t base_unix) {
         return resolveArrivalTime(raw, base_unix);
