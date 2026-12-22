@@ -199,7 +199,7 @@ jobs:
       matrix:
         include:
           - name: RP2040 Pico
-            core: rp2040:rp2040@6.4.0
+            core: rp2040:rp2040@6.5.0
             fqbn: rp2040:rp2040:rpipico
             additional_urls: https://github.com/earlephilhower/arduino-pico/releases/download/global/package_rp2040_index.json
             build_flags: ""
@@ -292,7 +292,7 @@ jobs:
         include:
           - name: RP2350 Pico 2
             slug: pico2
-            core: rp2040:rp2040@6.4.0
+            core: rp2040:rp2040@6.5.0
             fqbn: rp2040:rp2040:rpipico2
             additional_urls: https://github.com/earlephilhower/arduino-pico/releases/download/global/package_rp2040_index.json
             build_flags: ""
@@ -334,7 +334,7 @@ jobs:
 
           - name: RP2040 Pico W
             slug: picow
-            core: rp2040:rp2040@6.4.0
+            core: rp2040:rp2040@6.5.0
             fqbn: rp2040:rp2040:rpipicow
             additional_urls: https://github.com/earlephilhower/arduino-pico/releases/download/global/package_rp2040_index.json
             build_flags: ""
