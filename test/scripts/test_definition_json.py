@@ -563,13 +563,19 @@ class DefinitionJsonTest(unittest.TestCase):
             with self.assertRaises(gzip.BadGzipFile):
                 import_definitions.read_bounded_gzip_stream(trailing_path, 4096, 1024)
 
-    @unittest.skipIf(not hasattr(os, "symlink"), "os.symlink not available")
+    @unittest.skipIf(
+        not (hasattr(os, "symlink") and hasattr(os, "O_NOFOLLOW")),
+        "os.symlink and os.O_NOFOLLOW are required",
+    )
     def test_bounded_gzip_stream_rejects_symlink_input(self):
         with tempfile.TemporaryDirectory() as tmp:
             target = Path(tmp) / "target.gz"
             target.write_bytes(gzip.compress(b"hello"))
             link = Path(tmp) / "link.gz"
-            os.symlink(target, link)
+            try:
+                os.symlink(target, link)
+            except OSError as exc:
+                self.skipTest(f"cannot create symlink: {exc}")
             with self.assertRaises((OSError, ValueError)):
                 import_definitions.read_bounded_gzip_stream(link, 4096, 1024)
 
