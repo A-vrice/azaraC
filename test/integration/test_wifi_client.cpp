@@ -58,6 +58,12 @@ void resetQueuesAndSerial() {
 TEST_CASE("WiFi: setup expands UART RX buffer and initializes queues") {
     resetQueuesAndSerial();
     Serial1.rxBufferSize = 0;
+    // resetQueuesAndSerial() で先に作ったキューに頼らず、setup() 自体の初期化を検証する
+    g_serialMutex = nullptr;
+    g_freeQueue = nullptr;
+    g_readyQueue = nullptr;
+    g_echoFreeQueue = nullptr;
+    g_echoQueue = nullptr;
     setup();
     CHECK(Serial1.rxBufferSize == kUartRxBufferSize);
     CHECK(Serial1.rxBufferSize >= 2048);
@@ -137,6 +143,7 @@ TEST_CASE("WiFi: sendJsonLine distinguishes Ok, RetryableFail, and PartialDrop")
         bool dropPending = true;
         bool dropTcpStarted = false;
         uint32_t dropLastAttempt = 0;
+        now = 5000;
         wifiClient.budget = budget;
         wifiClient.failAfterShortWrite = true;
         const SendResult dropRes = sendJsonLine(g_txSlots[dropIdx]);
@@ -146,8 +153,10 @@ TEST_CASE("WiFi: sendJsonLine distinguishes Ok, RetryableFail, and PartialDrop")
         CHECK_FALSE(wifiClient.connected());
         CHECK_FALSE(dropPending);
         CHECK(dropTcpStarted);
+        CHECK(dropLastAttempt == 5000);
         CHECK(g_freeQueue->count == kTxQueueSize);
         CHECK(g_droppedPartial.load() == 1);
+        now = 0;
     }
 }
 
