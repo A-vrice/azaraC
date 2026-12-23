@@ -18,19 +18,20 @@
 //
 // Wi-Fi 接続や TCP 接続・Serial 出力の待機で UART 受信が溢れないよう、loop() は Serial1 の
 // 読み取り・デコード・送信待ちキューへの投入に専念し、Serial への JSON エコーと
-// ネットワーク接続・送信は別タスクで行う。タスク生成に失敗した場合はエコーも送信も
-// 行われず、キュー満杯後は最古の未送信通報が破棄され最新だけが残る（起動ログで確認すること）。
+// ネットワーク接続・送信は別タスクで行う。タスク生成に失敗した場合は TCP 送信は行わず、
+// loop() 内で同期的に Serial へエコーする（キューは不使用、超過時は件数のみ数える）。
 // 切断中は送信待ちキュー（kTxQueueSize = 4 件）に保持し、再接続後に順次送信する。
+// キュー満杯時は、先にスクラッチバッファへシリアライズし、収まった場合のみ最古の
+// 未送信通報を破棄して最新を残す（バッファ超過時は既存キューを壊さず件数のみ数える）。
 // pending が存在する間は、送信中・再送待ちの 1 件（pending）が破棄対象外で再試行上限も
 // ないため、実効容量は pending 1 件 + 待ち 3 件となり、満杯時に捨てられるのは 2 番目に
-// 古い通報からである（タスク生成失敗時や未取得時は 4 件すべて待ちキューに入り、最古が捨てられる）。
-// 特定の通報で必ず切断するサーバーでは pending が滞留し、後続も送れない。
-// TCP 送信失敗を検出できた場合は該当メッセージを保持し、再接続後に全文を再送する。
-// 部分的に送信済みだった場合は受信側で未完行の破損や重複行になり得るため、受信側は
-// 改行まで断片をバッファし、接続終了時にだけ未完行を破棄し、重複を許容すること。半開き接続で書き込みがバッファに
-// 入ったまま未達になった場合は検出できず、再送もされない。
-// Serial エコーは pending になった先頭 1 件だけを 1 回行う。切断中は後続通報のエコーが
-// 滞留し、キューに入らなかった通報（満杯破棄・バッファ超過）はエコーされず件数のみ数える。
+// 古い通報からである。特定の通報で必ず切断するサーバーでは pending が滞留し、後続も送れない。
+// 0 バイト送信失敗（RetryableFail）は該当メッセージを保持し再接続後に全文を再送する。
+// 1 バイト以上送信済みで失敗した場合（PartialDrop）は破損・重複行を防ぐため再送せず
+// 破棄し、接続を切断して件数を数える。半開き接続で書き込みがバッファに入ったまま未達に
+// なった場合は検出できず、再送もされない。
+// Serial エコーは TX とは独立したエコーキュー（kEchoQueueSize = 4 件）経由で networkTask が
+// 接続状態や pending の有無に関わらず即時出力する（満杯時はエコーのみ破棄し件数を数える）。
 // 受信側で遅延到着が問題になる場合はタイムスタンプ等で判定すること。
 
 #if !defined(ESP32)
@@ -38,6 +39,7 @@
 #endif
 
 #include <atomic>
+#include <cstring>
 #include <azaraC.h>
 #include <WiFi.h>
 #include <freertos/FreeRTOS.h>
@@ -61,9 +63,11 @@
 // UART 受信バッファ（既定の 256 B ではタスク切替や瞬間的な遅延で溢れやすいため拡張する）
 static constexpr size_t   kUartRxBufferSize    = 2048;
 static constexpr size_t   kTxQueueSize         = 4;
+static constexpr size_t   kEchoQueueSize       = kTxQueueSize;
 // 63 ページ集約（最大 1,134 B 本文）の全バイトが \u00XX（6 B）にエスケープされても
 // 6,804 B となり、JSON キー・メタデータ（数百〜千 B 程度）を加えても収まるよう 8192 B を確保する。
-// ESP32 では静的確保 4 * 8192 = 32 KB で十分余裕があり、loop() でのヒープ確保・断片化も避けられる。
+// ESP32 では静的確保（TX 4 + scratch 1 + echo 4 = 9 × 8,192 B = 72 KB）のため、
+// loop() でのヒープ確保・断片化も避けられる。
 static constexpr size_t   kJsonBufSize         = 8192;
 static constexpr uint32_t kNetTaskStackSize    = 6144; // バイト単位（ESP32 FreeRTOS）
 static constexpr uint32_t kReconnectIntervalMs = 5000;
@@ -86,6 +90,7 @@ struct TxSlot {
 };
 
 static TxSlot          g_txSlots[kTxQueueSize];
+static TxSlot          g_loopScratch;
 static StaticQueue_t   g_freeQueueBuffer;
 static StaticQueue_t   g_readyQueueBuffer;
 static uint8_t         g_freeQueueStorage[kTxQueueSize];
@@ -93,11 +98,23 @@ static uint8_t         g_readyQueueStorage[kTxQueueSize];
 static QueueHandle_t   g_freeQueue  = nullptr;
 static QueueHandle_t   g_readyQueue = nullptr;
 
+static TxSlot          g_echoSlots[kEchoQueueSize];
+static StaticQueue_t   g_echoFreeQueueBuffer;
+static StaticQueue_t   g_echoQueueBuffer;
+static uint8_t         g_echoFreeQueueStorage[kEchoQueueSize];
+static uint8_t         g_echoQueueStorage[kEchoQueueSize];
+static QueueHandle_t   g_echoFreeQueue = nullptr;
+static QueueHandle_t   g_echoQueue     = nullptr;
+
+static bool g_netTaskStarted = false;
+
 // loop() が g_serialMutex でブロックされないよう、エラー件数はアトミックカウンタに積み、
 // networkTask 側でまとめて Serial に出力する。
 static std::atomic<uint32_t> g_droppedOldest{0};
 static std::atomic<uint32_t> g_skippedTooLarge{0};
 static std::atomic<uint32_t> g_droppedFull{0};
+static std::atomic<uint32_t> g_echoDropped{0};
+static std::atomic<uint32_t> g_droppedPartial{0};
 
 static void lockSerial() {
     if (g_serialMutex) xSemaphoreTake(g_serialMutex, portMAX_DELAY);
@@ -126,6 +143,8 @@ static void drainTxCounters() {
     logCounterIfNonZero(F("[tcp] dropped oldest (TX queue full): "), g_droppedOldest);
     logCounterIfNonZero(F("[tcp] skipped (JSON exceeds buffer): "), g_skippedTooLarge);
     logCounterIfNonZero(F("[tcp] dropped (TX queue full): "), g_droppedFull);
+    logCounterIfNonZero(F("[tcp] dropped (partial write): "), g_droppedPartial);
+    logCounterIfNonZero(F("[serial] echo dropped (echo queue full): "), g_echoDropped);
 }
 
 // ステータスLED制御（active low）。既定では ESP32C3 Dev Module（DevKitM-1 など、
@@ -207,22 +226,30 @@ static bool connectServer() {
     return false;
 }
 
-static bool writeAll(const uint8_t* data, size_t len) {
+enum class SendResult { Ok, RetryableFail, PartialDrop };
+
+static size_t writeAll(const uint8_t* data, size_t len) {
     size_t sent = 0;
     while (sent < len) {
-        if (!wifiClient.connected()) return false;
+        if (!wifiClient.connected()) break;
         size_t n = wifiClient.write(data + sent, len - sent);
-        if (n == 0) return false;
+        if (n == 0) break;
         sent += n;
     }
-    return wifiClient.connected();
+    return sent;
 }
 
-static bool sendJsonLine(const TxSlot& slot) {
-    if (!wifiClient.connected()) return false;
+static SendResult sendJsonLine(const TxSlot& slot) {
+    if (!wifiClient.connected()) return SendResult::RetryableFail;
     static const uint8_t kNewline = '\n';
-    if (!writeAll(reinterpret_cast<const uint8_t*>(slot.buf), slot.len)) return false;
-    return writeAll(&kNewline, 1);
+    size_t totalSent = writeAll(reinterpret_cast<const uint8_t*>(slot.buf), slot.len);
+    if (totalSent == slot.len) {
+        totalSent += writeAll(&kNewline, 1);
+    }
+    if (totalSent == 0) return SendResult::RetryableFail;
+    if (totalSent < slot.len + 1) return SendResult::PartialDrop;
+    // 全バイト書き込み済みなら connected() を再確認せず Ok を返す（直後の切断で再送すると重複するため）。
+    return SendResult::Ok;
 }
 
 static void printJsonLine(const TxSlot& slot) {
@@ -230,6 +257,71 @@ static void printJsonLine(const TxSlot& slot) {
     Serial.write(reinterpret_cast<const uint8_t*>(slot.buf), slot.len);
     Serial.println();
     unlockSerial();
+}
+
+static void enqueueEcho(const char* buf, size_t len) {
+    uint8_t echoIdx = 0;
+    if (xQueueReceive(g_echoFreeQueue, &echoIdx, 0) != pdTRUE) {
+        g_echoDropped.fetch_add(1, std::memory_order_relaxed);
+        return;
+    }
+    std::memcpy(g_echoSlots[echoIdx].buf, buf, len + 1);
+    g_echoSlots[echoIdx].len = len;
+    xQueueSend(g_echoQueue, &echoIdx, 0);
+}
+
+static void handleDecodedMessage(const azaraC::Message& m, size_t maxJsonLen = kJsonBufSize) {
+    const size_t cap = maxJsonLen < kJsonBufSize ? maxJsonLen : kJsonBufSize;
+
+    // タスク未起動時はキューに触れず、同期的に Serial へエコーする
+    if (!g_netTaskStarted) {
+        size_t required = 0;
+        size_t written = azaraC::toJson(m, g_loopScratch.buf, cap, &required);
+        if (required == written) {
+            g_loopScratch.len = written;
+            printJsonLine(g_loopScratch);
+        } else {
+            g_skippedTooLarge.fetch_add(1, std::memory_order_relaxed);
+        }
+        drainTxCounters();
+        return;
+    }
+
+    uint8_t slotIdx = 0;
+    if (xQueueReceive(g_freeQueue, &slotIdx, 0) == pdTRUE) {
+        // 空きがある場合は TX スロットへ直接シリアライズ（ゼロコピー TX）
+        size_t required = 0;
+        size_t written = azaraC::toJson(m, g_txSlots[slotIdx].buf, cap, &required);
+        if (required == written) {
+            g_txSlots[slotIdx].len = written;
+            enqueueEcho(g_txSlots[slotIdx].buf, written);
+            xQueueSend(g_readyQueue, &slotIdx, 0);
+        } else {
+            xQueueSend(g_freeQueue, &slotIdx, 0);
+            g_skippedTooLarge.fetch_add(1, std::memory_order_relaxed);
+        }
+        return;
+    }
+
+    // 満杯時は先にスクラッチへシリアライズし、収まった場合のみ最古を破棄して最新を残す
+    size_t required = 0;
+    size_t written = azaraC::toJson(m, g_loopScratch.buf, cap, &required);
+    if (required != written) {
+        g_skippedTooLarge.fetch_add(1, std::memory_order_relaxed);
+        return;
+    }
+
+    if (xQueueReceive(g_readyQueue, &slotIdx, 0) == pdTRUE) {
+        g_droppedOldest.fetch_add(1, std::memory_order_relaxed);
+    } else if (xQueueReceive(g_freeQueue, &slotIdx, 0) != pdTRUE) {
+        g_droppedFull.fetch_add(1, std::memory_order_relaxed);
+        return;
+    }
+
+    std::memcpy(g_txSlots[slotIdx].buf, g_loopScratch.buf, written + 1);
+    g_txSlots[slotIdx].len = written;
+    enqueueEcho(g_txSlots[slotIdx].buf, written);
+    xQueueSend(g_readyQueue, &slotIdx, 0);
 }
 
 // Wi-Fi 接続・TCP 再接続・Serial エコー・送信を担当するタスク。
@@ -240,26 +332,26 @@ static void networkTask(void* /*pvParameters*/) {
     bool     wifiStarted     = false;
     bool     tcpStarted      = false;
     bool     hasPending      = false;
-    bool     pendingEchoed   = false;
     uint8_t  pendingSlotIdx  = 0;
 
     for (;;) {
         drainTxCounters();
 
+        // 接続状態や pending の有無に関わらず、独立エコーキューの JSON を即時出力する
+        uint8_t echoIdx = 0;
+        while (xQueueReceive(g_echoQueue, &echoIdx, 0) == pdTRUE) {
+            printJsonLine(g_echoSlots[echoIdx]);
+            xQueueSend(g_echoFreeQueue, &echoIdx, portMAX_DELAY);
+        }
+
         const bool wifiConnected = (WiFi.status() == WL_CONNECTED);
         const bool tcpConnected  = wifiConnected && wifiClient.connected();
 
-        // 接続状態に関わらず、キューに入った JSON を Serial へ 1 回だけエコーする
         if (!hasPending) {
             const TickType_t waitTicks = tcpConnected ? pdMS_TO_TICKS(50) : 0;
             if (xQueueReceive(g_readyQueue, &pendingSlotIdx, waitTicks) == pdTRUE) {
                 hasPending = true;
-                pendingEchoed = false;
             }
-        }
-        if (hasPending && !pendingEchoed) {
-            printJsonLine(g_txSlots[pendingSlotIdx]);
-            pendingEchoed = true;
         }
 
         if (!wifiConnected) {
@@ -290,17 +382,29 @@ static void networkTask(void* /*pvParameters*/) {
         }
 
         if (hasPending) {
-            if (sendJsonLine(g_txSlots[pendingSlotIdx])) {
-                logLine(F("[tcp] sent"));
-                xQueueSend(g_freeQueue, &pendingSlotIdx, portMAX_DELAY);
-                hasPending = false;
-                pendingEchoed = false;
-            } else {
-                // 短い書き込み等でソケットが壊れている場合に備え、切断してバックオフ後に同じ通報を再送する
-                wifiClient.stop();
-                tcpStarted = true;
-                lastTcpAttempt = millis();
-                logLine(F("[tcp] send failed (will retry)"));
+            switch (sendJsonLine(g_txSlots[pendingSlotIdx])) {
+                case SendResult::Ok:
+                    logLine(F("[tcp] sent"));
+                    xQueueSend(g_freeQueue, &pendingSlotIdx, portMAX_DELAY);
+                    hasPending = false;
+                    break;
+                case SendResult::RetryableFail:
+                    // 0 バイト失敗時は切断してバックオフ後に同じ通報を再送する
+                    wifiClient.stop();
+                    tcpStarted = true;
+                    lastTcpAttempt = millis();
+                    logLine(F("[tcp] send failed (will retry)"));
+                    break;
+                case SendResult::PartialDrop:
+                    // 部分書き込み済みのため、破損・重複行を防ぐため再送せず破棄する
+                    wifiClient.stop();
+                    tcpStarted = true;
+                    lastTcpAttempt = millis();
+                    g_droppedPartial.fetch_add(1, std::memory_order_relaxed);
+                    logLine(F("[tcp] partial write dropped (no retry)"));
+                    xQueueSend(g_freeQueue, &pendingSlotIdx, portMAX_DELAY);
+                    hasPending = false;
+                    break;
             }
         }
     }
@@ -311,11 +415,16 @@ void setup() {
     uint32_t start = millis();
     while (!Serial && (millis() - start < 5000)) { delay(10); } // 5秒タイムアウト
 
-    g_serialMutex = xSemaphoreCreateMutexStatic(&g_serialMutexBuffer);
-    g_freeQueue   = xQueueCreateStatic(kTxQueueSize, sizeof(uint8_t), g_freeQueueStorage, &g_freeQueueBuffer);
-    g_readyQueue  = xQueueCreateStatic(kTxQueueSize, sizeof(uint8_t), g_readyQueueStorage, &g_readyQueueBuffer);
+    g_serialMutex   = xSemaphoreCreateMutexStatic(&g_serialMutexBuffer);
+    g_freeQueue     = xQueueCreateStatic(kTxQueueSize, sizeof(uint8_t), g_freeQueueStorage, &g_freeQueueBuffer);
+    g_readyQueue    = xQueueCreateStatic(kTxQueueSize, sizeof(uint8_t), g_readyQueueStorage, &g_readyQueueBuffer);
+    g_echoFreeQueue = xQueueCreateStatic(kEchoQueueSize, sizeof(uint8_t), g_echoFreeQueueStorage, &g_echoFreeQueueBuffer);
+    g_echoQueue     = xQueueCreateStatic(kEchoQueueSize, sizeof(uint8_t), g_echoQueueStorage, &g_echoQueueBuffer);
     for (uint8_t i = 0; i < kTxQueueSize; ++i) {
         xQueueSend(g_freeQueue, &i, 0);
+    }
+    for (uint8_t i = 0; i < kEchoQueueSize; ++i) {
+        xQueueSend(g_echoFreeQueue, &i, 0);
     }
 
     logLine(F("[azaraC] wifi_client ready"));
@@ -336,7 +445,8 @@ void setup() {
 
     // loop() より先にネットワーク接続を開始しないことで、起動直後から UART を読み続けられる
     BaseType_t rc = xTaskCreate(networkTask, "azaraC_net", kNetTaskStackSize, nullptr, 1, nullptr);
-    if (rc != pdPASS) {
+    g_netTaskStarted = (rc == pdPASS);
+    if (!g_netTaskStarted) {
         setStatusLED(false);
         logLine(F("[net] task creation failed"));
     }
@@ -352,30 +462,7 @@ void loop() {
 
         // 第3引数に UNIX 時刻を渡すと DCR/DCX 電文の「年」が解決する
         if (parser.feed(b, msg, cached_gnss_unix_time)) {
-            uint8_t slotIdx = 0;
-            bool gotSlot = (xQueueReceive(g_freeQueue, &slotIdx, 0) == pdTRUE);
-            if (!gotSlot) {
-                // 満杯時は最古の未送信通報を捨てて最新を残す（送信中スロットはどちらのキューにもないため競合しない）
-                if (xQueueReceive(g_readyQueue, &slotIdx, 0) == pdTRUE) {
-                    gotSlot = true;
-                    g_droppedOldest.fetch_add(1, std::memory_order_relaxed);
-                } else {
-                    gotSlot = (xQueueReceive(g_freeQueue, &slotIdx, 0) == pdTRUE);
-                }
-            }
-            if (gotSlot) {
-                size_t required = 0;
-                size_t written = azaraC::toJson(msg, g_txSlots[slotIdx].buf, sizeof(g_txSlots[slotIdx].buf), &required);
-                if (required == written) {
-                    g_txSlots[slotIdx].len = written;
-                    xQueueSend(g_readyQueue, &slotIdx, 0);
-                } else {
-                    xQueueSend(g_freeQueue, &slotIdx, 0);
-                    g_skippedTooLarge.fetch_add(1, std::memory_order_relaxed);
-                }
-            } else {
-                g_droppedFull.fetch_add(1, std::memory_order_relaxed);
-            }
+            handleDecodedMessage(msg);
         }
     }
 

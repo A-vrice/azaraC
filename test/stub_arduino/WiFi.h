@@ -16,6 +16,7 @@ inline WiFiStub WiFi;
 class WiFiClient {
 public:
     bool open = false;
+    bool failAfterShortWrite = false;
     int32_t connectDelayMs = 0;
     unsigned connections = 0;
     size_t budget = SIZE_MAX;
@@ -36,7 +37,8 @@ public:
         const size_t n = size < budget ? size : budget;
         sent.append(reinterpret_cast<const char*>(data), n);
         // 一度だけ短い書き込みになってもソケットは接続中のままにする。
-        budget = n == size ? budget - n : SIZE_MAX;
+        // failAfterShortWrite が true の場合は次回以降の書き込みを 0 バイト失敗にする。
+        budget = (n == size) ? (budget - n) : (failAfterShortWrite ? 0 : SIZE_MAX);
         return n;
     }
 };

@@ -33,19 +33,30 @@ void resetQueuesAndSerial() {
     Serial.clear();
     Serial1.input.clear();
     Serial1.pos = 0;
+    wifiClient = WiFiClient{};
+    g_xTaskCreateReturn = pdPASS;
+    g_netTaskStarted = true;
     g_droppedOldest.store(0);
     g_skippedTooLarge.store(0);
     g_droppedFull.store(0);
+    g_echoDropped.store(0);
+    g_droppedPartial.store(0);
     g_serialMutex = xSemaphoreCreateMutexStatic(&g_serialMutexBuffer);
     g_freeQueue = xQueueCreateStatic(kTxQueueSize, sizeof(uint8_t), g_freeQueueStorage, &g_freeQueueBuffer);
     g_readyQueue = xQueueCreateStatic(kTxQueueSize, sizeof(uint8_t), g_readyQueueStorage, &g_readyQueueBuffer);
+    g_echoFreeQueue = xQueueCreateStatic(kEchoQueueSize, sizeof(uint8_t), g_echoFreeQueueStorage, &g_echoFreeQueueBuffer);
+    g_echoQueue = xQueueCreateStatic(kEchoQueueSize, sizeof(uint8_t), g_echoQueueStorage, &g_echoQueueBuffer);
     for (uint8_t i = 0; i < kTxQueueSize; ++i) {
         xQueueSend(g_freeQueue, &i, 0);
+    }
+    for (uint8_t i = 0; i < kEchoQueueSize; ++i) {
+        xQueueSend(g_echoFreeQueue, &i, 0);
     }
 }
 } // namespace
 
 TEST_CASE("WiFi: setup expands UART RX buffer and initializes queues") {
+    resetQueuesAndSerial();
     Serial1.rxBufferSize = 0;
     setup();
     CHECK(Serial1.rxBufferSize == kUartRxBufferSize);
@@ -53,11 +64,16 @@ TEST_CASE("WiFi: setup expands UART RX buffer and initializes queues") {
     CHECK(g_serialMutex != nullptr);
     CHECK(g_freeQueue != nullptr);
     CHECK(g_readyQueue != nullptr);
+    CHECK(g_echoFreeQueue != nullptr);
+    CHECK(g_echoQueue != nullptr);
     CHECK(g_freeQueue->count == kTxQueueSize);
     CHECK(g_readyQueue->count == 0);
+    CHECK(g_echoFreeQueue->count == kEchoQueueSize);
+    CHECK(g_echoQueue->count == 0);
+    CHECK(g_netTaskStarted);
 }
 
-TEST_CASE("WiFi: sendJsonLine retries transient short writes and stop recovers from zero-byte failure") {
+TEST_CASE("WiFi: sendJsonLine distinguishes Ok, RetryableFail, and PartialDrop") {
     resetQueuesAndSerial();
     StringPrint reference;
     azaraC::toJson(msg, reference);
@@ -70,31 +86,39 @@ TEST_CASE("WiFi: sendJsonLine retries transient short writes and stop recovers f
     REQUIRE(required == written);
     slot.len = written;
 
-    // 一度だけの短い書き込み (budget = 4) は writeAll() が残りバイトを送り切る
+    // 1. 一度だけの短い書き込み (budget = 4) は writeAll() が残りバイトを送り切り Ok を返す
     wifiClient = WiFiClient{};
     REQUIRE(connectServer());
     wifiClient.budget = 4;
-    REQUIRE(sendJsonLine(slot));
+    CHECK(sendJsonLine(slot) == SendResult::Ok);
     CHECK(wifiClient.sent == line);
     CHECK(wifiClient.connected());
 
-    // 本文送信直後の改行書き込みが 0 バイト失敗、または最初から 0 バイト失敗した場合は切断・再接続で復旧
-    for (size_t budget : {size_t{0}, line.size() - 1}) {
+    // 2. 最初から 0 バイト失敗は RetryableFail を返し、再接続後に再送可能
+    wifiClient = WiFiClient{};
+    REQUIRE(connectServer());
+    wifiClient.budget = 0;
+    CHECK(sendJsonLine(slot) == SendResult::RetryableFail);
+    CHECK(wifiClient.sent.empty());
+    wifiClient.stop();
+    CHECK_FALSE(wifiClient.connected());
+    CHECK(wifiClient.connections == 1);
+    REQUIRE(connectServer());
+    CHECK(wifiClient.connections == 2);
+    CHECK(sendJsonLine(slot) == SendResult::Ok);
+    CHECK(wifiClient.sent == line);
+
+    // 3. 本文途中・改行直前での失敗は PartialDrop を返す（再送しない）
+    for (size_t budget : {size_t{4}, line.size() - 1}) {
         CAPTURE(budget);
         wifiClient = WiFiClient{};
         REQUIRE(connectServer());
         wifiClient.budget = budget;
-        CHECK_FALSE(sendJsonLine(slot));
+        wifiClient.failAfterShortWrite = true;
+        CHECK(sendJsonLine(slot) == SendResult::PartialDrop);
         CHECK(wifiClient.sent == line.substr(0, budget));
         wifiClient.stop();
         CHECK_FALSE(wifiClient.connected());
-        CHECK(wifiClient.connections == 1);
-        REQUIRE(connectServer());
-        CHECK(wifiClient.connections == 2);
-        CHECK(wifiClient.sent.empty());
-        REQUIRE(sendJsonLine(slot));
-        CHECK(wifiClient.sent == line);
-        CHECK(wifiClient.connected());
     }
 }
 
@@ -114,6 +138,48 @@ TEST_CASE("WiFi: connectServer respects timeout and disconnects on failure") {
 }
 
 #if AZARAC_ENABLE_SEISMIC
+TEST_CASE("WiFi: xTaskCreate failure falls back to synchronous echo without touching queues") {
+    auto report = [](uint8_t intensity) {
+        uint8_t bits[32] = {};
+        setBits(bits, 0, 8, 0x53);
+        setBits(bits, 8, 6, 43);
+        setBits(bits, 14, 3, 2);
+        setBits(bits, 17, 4, 3);
+        setBits(bits, 69, 3, intensity);
+        setBits(bits, 72, 6, 13);
+        setBits(bits, 214, 6, 1);
+        setBits(bits, 226, 24, crc24qRef(bits, 226));
+        return makeNmeaQzqsm(58, bits);
+    };
+
+    resetQueuesAndSerial();
+    g_xTaskCreateReturn = pdFAIL;
+    setup();
+    CHECK_FALSE(g_netTaskStarted);
+    CHECK(Serial.str().find("[net] task creation failed") != std::string::npos);
+
+    Serial.clear();
+    parser.reset();
+    Serial1.input = report(4) + "\r\n";
+    Serial1.pos = 0;
+
+    loop();
+
+    CHECK(g_freeQueue->count == kTxQueueSize);
+    CHECK(g_readyQueue->count == 0);
+    CHECK(g_echoFreeQueue->count == kEchoQueueSize);
+    CHECK(g_echoQueue->count == 0);
+    CHECK(Serial.str().find("\"intensity\":4") != std::string::npos);
+
+    // バッファ超過時は g_skippedTooLarge を加算し、drainTxCounters() で出力される
+    Serial.clear();
+    handleDecodedMessage(msg, 16);
+    CHECK(g_freeQueue->count == kTxQueueSize);
+    CHECK(g_readyQueue->count == 0);
+    CHECK(g_skippedTooLarge.load() == 0); // drainTxCounters() が 0 に戻すため出力で確認
+    CHECK(Serial.str().find("[tcp] skipped (JSON exceeds buffer): ") != std::string::npos);
+}
+
 TEST_CASE("WiFi: loop drains >256 B of UART input and queues reports while disconnected") {
     auto report = [](uint8_t intensity) {
         uint8_t bits[32] = {};
@@ -144,6 +210,7 @@ TEST_CASE("WiFi: loop drains >256 B of UART input and queues reports while disco
     CHECK(wifiClient.connections == 0);
     CHECK(Serial1.available() == 0);
     REQUIRE(g_readyQueue->count == 2);
+    REQUIRE(g_echoQueue->count == 2);
 
     uint8_t idx0 = 255;
     uint8_t idx1 = 255;
@@ -152,10 +219,10 @@ TEST_CASE("WiFi: loop drains >256 B of UART input and queues reports while disco
     CHECK(idx0 != idx1);
 
     REQUIRE(connectServer());
-    CHECK(sendJsonLine(g_txSlots[idx0]));
+    CHECK(sendJsonLine(g_txSlots[idx0]) == SendResult::Ok);
     const std::string sent0 = wifiClient.sent;
     wifiClient.sent.clear();
-    CHECK(sendJsonLine(g_txSlots[idx1]));
+    CHECK(sendJsonLine(g_txSlots[idx1]) == SendResult::Ok);
     const std::string sent1 = wifiClient.sent;
     CHECK(sent0.find("\"intensity\":3") != std::string::npos);
     CHECK(sent1.find("\"intensity\":5") != std::string::npos);
@@ -178,6 +245,7 @@ TEST_CASE("WiFi: when TX queue is full, loop drops oldest report and keeps lates
     resetQueuesAndSerial();
     parser.reset();
     // 5 件連続で投入（intensity 1, 2, 3, 4, 5）。最古の 1 が捨てられ、2, 3, 4, 5 が残る。
+    // エコーキューは 4 スロットなので 5 件目のエコーは g_echoDropped でカウントされる。
     std::string stream;
     for (uint8_t intensity = 1; intensity <= 5; ++intensity) {
         stream += report(intensity) + "\r\n";
@@ -192,8 +260,11 @@ TEST_CASE("WiFi: when TX queue is full, loop drops oldest report and keeps lates
     CHECK(g_freeQueue->count == 0);
     REQUIRE(g_readyQueue->count == kTxQueueSize);
     CHECK(g_droppedOldest.load() == 1);
+    CHECK(g_echoQueue->count == kEchoQueueSize);
+    CHECK(g_echoDropped.load() == 1);
     drainTxCounters();
     CHECK(Serial.str().find("[tcp] dropped oldest (TX queue full)") != std::string::npos);
+    CHECK(Serial.str().find("[serial] echo dropped (echo queue full): ") != std::string::npos);
 
     for (uint8_t expected = 2; expected <= 5; ++expected) {
         uint8_t idx = 255;
@@ -201,6 +272,100 @@ TEST_CASE("WiFi: when TX queue is full, loop drops oldest report and keeps lates
         const std::string json(g_txSlots[idx].buf, g_txSlots[idx].len);
         const std::string needle = "\"intensity\":" + std::to_string(expected);
         CHECK(json.find(needle) != std::string::npos);
+    }
+}
+
+TEST_CASE("WiFi: when TX queue is full, oversized JSON does not evict existing queued reports") {
+    auto report = [](uint8_t intensity) {
+        uint8_t bits[32] = {};
+        setBits(bits, 0, 8, 0x53);
+        setBits(bits, 8, 6, 43);
+        setBits(bits, 14, 3, 2);
+        setBits(bits, 17, 4, 3);
+        setBits(bits, 69, 3, intensity);
+        setBits(bits, 72, 6, 13);
+        setBits(bits, 214, 6, 1);
+        setBits(bits, 226, 24, crc24qRef(bits, 226));
+        return makeNmeaQzqsm(58, bits);
+    };
+
+    resetQueuesAndSerial();
+    parser.reset();
+    std::string stream;
+    for (uint8_t intensity = 1; intensity <= 4; ++intensity) {
+        stream += report(intensity) + "\r\n";
+    }
+    Serial1.input = stream;
+    Serial1.pos = 0;
+    loop();
+
+    REQUIRE(g_freeQueue->count == 0);
+    REQUIRE(g_readyQueue->count == kTxQueueSize);
+    REQUIRE(g_echoQueue->count == kEchoQueueSize);
+
+    // 満杯状態で maxJsonLen=16 を渡すと、既存キューは破棄されず skipped のみ増える
+    handleDecodedMessage(msg, 16);
+
+    CHECK(g_droppedOldest.load() == 0);
+    CHECK(g_skippedTooLarge.load() == 1);
+    CHECK(g_echoDropped.load() == 0);
+    REQUIRE(g_readyQueue->count == kTxQueueSize);
+
+    for (uint8_t expected = 1; expected <= 4; ++expected) {
+        uint8_t idx = 255;
+        REQUIRE(xQueueReceive(g_readyQueue, &idx, 0) == pdTRUE);
+        const std::string json(g_txSlots[idx].buf, g_txSlots[idx].len);
+        const std::string needle = "\"intensity\":" + std::to_string(expected);
+        CHECK(json.find(needle) != std::string::npos);
+    }
+}
+
+TEST_CASE("WiFi: independent echo queue delivers all queued messages without double echo") {
+    auto report = [](uint8_t intensity) {
+        uint8_t bits[32] = {};
+        setBits(bits, 0, 8, 0x53);
+        setBits(bits, 8, 6, 43);
+        setBits(bits, 14, 3, 2);
+        setBits(bits, 17, 4, 3);
+        setBits(bits, 69, 3, intensity);
+        setBits(bits, 72, 6, 13);
+        setBits(bits, 214, 6, 1);
+        setBits(bits, 226, 24, crc24qRef(bits, 226));
+        return makeNmeaQzqsm(58, bits);
+    };
+
+    resetQueuesAndSerial();
+    parser.reset();
+    std::string stream;
+    for (uint8_t intensity = 1; intensity <= 3; ++intensity) {
+        stream += report(intensity) + "\r\n";
+    }
+    Serial1.input = stream;
+    Serial1.pos = 0;
+    loop();
+
+    REQUIRE(g_echoQueue->count == 3);
+    REQUIRE(g_readyQueue->count == 3);
+
+    // networkTask 先頭と同等のドレインを 2 回回しても二重エコーしない
+    for (int pass = 0; pass < 2; ++pass) {
+        uint8_t echoIdx = 0;
+        while (xQueueReceive(g_echoQueue, &echoIdx, 0) == pdTRUE) {
+            printJsonLine(g_echoSlots[echoIdx]);
+            xQueueSend(g_echoFreeQueue, &echoIdx, portMAX_DELAY);
+        }
+    }
+
+    CHECK(g_echoQueue->count == 0);
+    CHECK(g_echoFreeQueue->count == kEchoQueueSize);
+    CHECK(g_echoDropped.load() == 0);
+
+    const std::string out = Serial.str();
+    for (uint8_t intensity = 1; intensity <= 3; ++intensity) {
+        const std::string needle = "\"intensity\":" + std::to_string(intensity);
+        const size_t first = out.find(needle);
+        CHECK(first != std::string::npos);
+        CHECK(out.find(needle, first + 1) == std::string::npos);
     }
 }
 #endif
