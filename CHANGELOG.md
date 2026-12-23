@@ -14,6 +14,15 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ### Fixed
 
 - **台風の4〜5日先予報の `reference_time` が約1か月前になる**: 月を持たない日時は、基準から3日を超えて先なら前月とみなしていた。台風だけ7日に広げた（経過時間 `Du` の最大は127時間）。ほかのカテゴリは3日のままである。
+- **NMEAの余分なバイトの検査がNULで破れる**: 63 / 64桁のhexの後にNULと任意のバイトを置き、チェックサムを合わせた文を受理していた。文中の制御文字（0x20未満）で文を破棄する。
+- **`AZARAC_DEDUP_SLOTS` / `AZARAC_DEDUP_WAYS` の過大な値を拒否する**: 16 bitへ切り詰められて0セットの表ができる構成がコンパイルを通っていた。
+- **全MT=43カテゴリ無効時の `-Wunused-parameter` 警告**を解消した。
+- **ホスト用 `Print` shimの `print(const void*)` を削除扱いにした**: 終端の無いバイト列をC文字列として読み、範囲外を読み得た。実機のArduinoコアには影響しない。
+- **文書の修正**: `rtos_freertos` のスタックサイズの単位（バイト）、AVR全カテゴリ有効時のFlash量、`SECURITY.md` のprovenanceの説明を実態に合わせた。
+
+### Removed
+
+- 使われていない内部マクロ `AZARAC_PGM_READ_WORD` / `AZARAC_PGM_READ_PTR` / `AZARAC_STRCPY_P`。
 
 ## [3.0.0] - 2026-12-21
 

@@ -237,7 +237,8 @@ uint32_t Decoder::days_from_civil(uint32_t y, uint32_t m, uint32_t d) {
 #endif
     uint32_t era = y / 400u;
     uint32_t yoe = y - era * 400u;
-    uint32_t doy = (153u * (m + (m > 2u ? (uint32_t)-3u : 9u)) + 2u) / 5u + d - 1u;
+    // (uint32_t)-3u は AVR の 16 bit int では 65533 になるので、civilMonth と同じく分岐の中で引く。
+    uint32_t doy = (153u * (m > 2u ? m - 3u : m + 9u) + 2u) / 5u + d - 1u;
     uint32_t doe = yoe * 365u + yoe / 4u - yoe / 100u + doy;
     return era * 146097u + doe - 719468u;
 }

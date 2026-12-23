@@ -540,6 +540,7 @@ private:
 
     // active_type に対応する concrete payload を copy-construct し、C++17 でもコピー先の lifetime を開始する。
     void copyFrom(const Mt43Data& other) {
+        (void)other;  // 全カテゴリ無効の構成では case が残らない
         switch (active_type) {
 #if AZARAC_ENABLE_EEW
             case ActiveType::Eew: constructCopyFrom<EewData>(other); break;

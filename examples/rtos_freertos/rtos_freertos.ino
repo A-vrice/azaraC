@@ -30,7 +30,7 @@ static constexpr size_t kQueueSize = 16;
 
 static constexpr size_t kUartBufferSize = 256;
 
-// スタックサイズ (ワード単位)
+// スタックサイズ (バイト単位。ESP-IDF の FreeRTOS は素の FreeRTOS と違いワード数ではない)
 static constexpr uint32_t kRxTaskStackSize = 4096;
 static constexpr uint32_t kOutputTaskStackSize = 4096;
 

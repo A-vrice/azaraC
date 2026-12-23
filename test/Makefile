@@ -468,7 +468,7 @@ MACRO_OFF_FLAGS = \
 test-macro-compile:
 	@echo "=== Compiling with ALL AZARAC_ENABLE_* macros disabled ==="
 	@mkdir -p $(MACRO_TMP)
-	@set -e; for f in $(LIB_SRCS); do bn=$$(basename $$f); $(CXX) $(CXXFLAGS) $(MACRO_OFF_FLAGS) -c $$f -o $(MACRO_TMP)/$$bn.o; done
+	@set -e; for f in $(LIB_SRCS); do bn=$$(basename $$f); $(CXX) $(CXXFLAGS) -Werror $(MACRO_OFF_FLAGS) -c $$f -o $(MACRO_TMP)/$$bn.o; done
 	@rm -rf $(MACRO_TMP)
 	@echo "===== SUCCESS: all macros disabled compilation passed ====="
 
@@ -604,6 +604,14 @@ config-policies:
 			tools/dedup_policy_probe.cpp $(LIB_SRCS) -o dedup_policy_probe $(LDFLAGS); \
 		./dedup_policy_probe; \
 	done; $(RM) dedup_policy_probe dedup_policy_probe.exe
+	@set -e; for flags in "-DAZARAC_DEDUP_SLOTS=524288" "-DAZARAC_DEDUP_SLOTS=2048 -DAZARAC_DEDUP_WAYS=256" \
+		"-DAZARAC_DEDUP_SLOTS=0"; do \
+		if $(CXX) -std=c++17 -I../src -DARDUINO=0 $$flags \
+			-fsyntax-only tools/dedup_policy_probe.cpp 2>dedup_policy_error.log; then \
+			echo "invalid dedup size unexpectedly compiled: $$flags"; exit 1; \
+		fi; \
+		$(PYTHON) -c "assert 'must be in 1..' in open('dedup_policy_error.log').read()"; \
+	done; $(RM) dedup_policy_error.log; echo "dedup-policy: invalid sizes rejected"
 	@set -e; for arduino in 0 1; do for macros in 0 1; do \
 		$(CXX) -std=c++17 -Wall -Wextra -Werror -Istub_arduino -I../src -DARDUINO=$$arduino \
 			-DAZARAC_TEST_CORE_MACROS=$$macros -fsyntax-only tools/macro_restore_probe.cpp; \

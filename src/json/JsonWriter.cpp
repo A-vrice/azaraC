@@ -3,9 +3,7 @@
 namespace azaraC {
 namespace internal {
 
-#if defined(__AVR__)
 // AVR ではキーが Flash にある。writeEscapedKey は Flash から直接走査してスタックへ 1 回写すため、キー引き当て用の静的 RAM バッファは持たない。
-#endif
 
 void writeChar(Print& out, char c) { out.print(c); }
 

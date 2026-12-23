@@ -211,6 +211,29 @@ TEST_CASE("NMEA: invalid checksum is rejected") {
     }
 }
 
+TEST_CASE("NMEA: control characters inside a sentence are rejected and the next sentence survives") {
+    // チェックサムは制御文字も含めて合わせる: 落とす理由をチェックサム不一致にしない。
+    const std::string valid = makeNmeaQzqsmHex(63);
+    const std::string body = valid.substr(1, valid.find('*') - 1);
+    const std::string tails[] = {std::string("\0", 1), std::string("\0ZZ", 3), std::string("\0,garbage", 9),
+                                 std::string("\x01", 1), std::string("\x1f", 1)};
+    for (const auto& tail : tails) {
+        CAPTURE(tail.size());
+        const std::string s = body + tail;
+        uint8_t x = 0;
+        for (char c : s) x ^= static_cast<uint8_t>(c);
+        char cs[8];
+        snprintf(cs, sizeof(cs), "*%02X\r\n", static_cast<unsigned>(x));
+        NmeaFramer framer;
+        Frame out;
+        int accepted = 0;
+        for (char c : "$" + s + cs) accepted += framer.feed(static_cast<uint8_t>(c), out);
+        CHECK(accepted == 0);
+        for (char c : valid) accepted += framer.feed(static_cast<uint8_t>(c), out);
+        CHECK(accepted == 1);
+    }
+}
+
 TEST_CASE("NMEA: garbage and partial frames recover") {
     const std::string crlf = std::string(1, static_cast<char>(13)) + static_cast<char>(10);
     std::string bursts;
