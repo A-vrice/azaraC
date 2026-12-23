@@ -31,6 +31,11 @@ jobs:
           language: c++
           github-token: ${{ secrets.GITHUB_TOKEN }}
           sanitizer: ${{ matrix.sanitizer }}
+          # coverage report (cifuzz-coverage-latest) を生成するジョブが無いため、
+          # unaffected 判定のための artifact 一覧検索を止める。検索は空ページでも
+          # 止まらず GITHUB_TOKEN の共有枠を食い潰す (2026-12-22 実測: page=706/774 で 403)。
+          # report が無い現状では全 target が残るので、fuzz 対象は変わらない。
+          keep-unaffected-fuzz-targets: true
       - name: Run Fuzzers (${{ matrix.sanitizer }})
         id: run
         uses: google/clusterfuzzlite/actions/run_fuzzers@884713a6c30a92e5e8544c39945cd7cb630abcd1 # v1
