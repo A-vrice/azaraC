@@ -98,27 +98,56 @@ TEST_CASE("WiFi: sendJsonLine distinguishes Ok, RetryableFail, and PartialDrop")
     wifiClient = WiFiClient{};
     REQUIRE(connectServer());
     wifiClient.budget = 0;
-    CHECK(sendJsonLine(slot) == SendResult::RetryableFail);
+    uint8_t pendingIdx = 0;
+    bool hasPending = true;
+    bool tcpStarted = false;
+    uint32_t lastTcpAttempt = 0;
+    REQUIRE(xQueueReceive(g_freeQueue, &pendingIdx, 0) == pdTRUE);
+    g_txSlots[pendingIdx] = slot;
+
+    const SendResult retryRes = sendJsonLine(g_txSlots[pendingIdx]);
+    CHECK(retryRes == SendResult::RetryableFail);
     CHECK(wifiClient.sent.empty());
-    wifiClient.stop();
+    handleSendResult(retryRes, pendingIdx, hasPending, tcpStarted, lastTcpAttempt);
     CHECK_FALSE(wifiClient.connected());
+    CHECK(hasPending);
+    CHECK(tcpStarted);
+    CHECK(g_freeQueue->count == kTxQueueSize - 1);
+    CHECK(g_droppedPartial.load() == 0);
     CHECK(wifiClient.connections == 1);
     REQUIRE(connectServer());
+    wifiClient.budget = SIZE_MAX;
     CHECK(wifiClient.connections == 2);
-    CHECK(sendJsonLine(slot) == SendResult::Ok);
+    const SendResult okRes = sendJsonLine(g_txSlots[pendingIdx]);
+    CHECK(okRes == SendResult::Ok);
     CHECK(wifiClient.sent == line);
+    handleSendResult(okRes, pendingIdx, hasPending, tcpStarted, lastTcpAttempt);
+    CHECK_FALSE(hasPending);
+    CHECK(g_freeQueue->count == kTxQueueSize);
 
-    // 3. 本文途中・改行直前での失敗は PartialDrop を返す（再送しない）
+    // 3. 本文途中・改行直前での失敗は PartialDrop を返し、切断・破棄して再送しない
     for (size_t budget : {size_t{4}, line.size() - 1}) {
         CAPTURE(budget);
+        resetQueuesAndSerial();
         wifiClient = WiFiClient{};
         REQUIRE(connectServer());
+        uint8_t dropIdx = 0;
+        REQUIRE(xQueueReceive(g_freeQueue, &dropIdx, 0) == pdTRUE);
+        g_txSlots[dropIdx] = slot;
+        bool dropPending = true;
+        bool dropTcpStarted = false;
+        uint32_t dropLastAttempt = 0;
         wifiClient.budget = budget;
         wifiClient.failAfterShortWrite = true;
-        CHECK(sendJsonLine(slot) == SendResult::PartialDrop);
+        const SendResult dropRes = sendJsonLine(g_txSlots[dropIdx]);
+        CHECK(dropRes == SendResult::PartialDrop);
         CHECK(wifiClient.sent == line.substr(0, budget));
-        wifiClient.stop();
+        handleSendResult(dropRes, dropIdx, dropPending, dropTcpStarted, dropLastAttempt);
         CHECK_FALSE(wifiClient.connected());
+        CHECK_FALSE(dropPending);
+        CHECK(dropTcpStarted);
+        CHECK(g_freeQueue->count == kTxQueueSize);
+        CHECK(g_droppedPartial.load() == 1);
     }
 }
 
@@ -347,14 +376,9 @@ TEST_CASE("WiFi: independent echo queue delivers all queued messages without dou
     REQUIRE(g_echoQueue->count == 3);
     REQUIRE(g_readyQueue->count == 3);
 
-    // networkTask 先頭と同等のドレインを 2 回回しても二重エコーしない
-    for (int pass = 0; pass < 2; ++pass) {
-        uint8_t echoIdx = 0;
-        while (xQueueReceive(g_echoQueue, &echoIdx, 0) == pdTRUE) {
-            printJsonLine(g_echoSlots[echoIdx]);
-            xQueueSend(g_echoFreeQueue, &echoIdx, portMAX_DELAY);
-        }
-    }
+    // 実運用の drainEchoQueue() を 2 回呼んでも二重エコーしない
+    CHECK(drainEchoQueue() == 3);
+    CHECK(drainEchoQueue() == 0);
 
     CHECK(g_echoQueue->count == 0);
     CHECK(g_echoFreeQueue->count == kEchoQueueSize);

@@ -89,6 +89,10 @@ struct TxSlot {
     size_t len = 0;
 };
 
+// Arduino の .ino プリプロセッサは最初の関数定義より前に自動プロトタイプを挿入するため、
+// 関数戻り値に使う enum class はここで先に宣言しておく。
+enum class SendResult { Ok, RetryableFail, PartialDrop };
+
 static TxSlot          g_txSlots[kTxQueueSize];
 static TxSlot          g_loopScratch;
 static StaticQueue_t   g_freeQueueBuffer;
@@ -226,7 +230,6 @@ static bool connectServer() {
     return false;
 }
 
-enum class SendResult { Ok, RetryableFail, PartialDrop };
 
 static size_t writeAll(const uint8_t* data, size_t len) {
     size_t sent = 0;
@@ -311,7 +314,9 @@ static void handleDecodedMessage(const azaraC::Message& m, size_t maxJsonLen = k
         return;
     }
 
-    if (xQueueReceive(g_readyQueue, &slotIdx, 0) == pdTRUE) {
+    if (xQueueReceive(g_freeQueue, &slotIdx, 0) == pdTRUE) {
+        // スクラッチへのシリアライズ中に空き枠が返却されていた場合は再利用し、不要な追い出しを避ける
+    } else if (xQueueReceive(g_readyQueue, &slotIdx, 0) == pdTRUE) {
         g_droppedOldest.fetch_add(1, std::memory_order_relaxed);
     } else if (xQueueReceive(g_freeQueue, &slotIdx, 0) != pdTRUE) {
         g_droppedFull.fetch_add(1, std::memory_order_relaxed);
@@ -322,6 +327,47 @@ static void handleDecodedMessage(const azaraC::Message& m, size_t maxJsonLen = k
     g_txSlots[slotIdx].len = written;
     enqueueEcho(g_txSlots[slotIdx].buf, written);
     xQueueSend(g_readyQueue, &slotIdx, 0);
+}
+
+// 独立エコーキューから最大 maxItems 件を排出する。
+// 連続入力時に TCP 接続・送信処理が飢餓状態にならないよう 1 周あたりの件数を制限する。
+static size_t drainEchoQueue(size_t maxItems = kEchoQueueSize) {
+    size_t drained = 0;
+    uint8_t echoIdx = 0;
+    while (drained < maxItems && xQueueReceive(g_echoQueue, &echoIdx, 0) == pdTRUE) {
+        printJsonLine(g_echoSlots[echoIdx]);
+        xQueueSend(g_echoFreeQueue, &echoIdx, portMAX_DELAY);
+        ++drained;
+    }
+    return drained;
+}
+
+static void handleSendResult(SendResult res, uint8_t& pendingSlotIdx, bool& hasPending,
+                             bool& tcpStarted, uint32_t& lastTcpAttempt) {
+    switch (res) {
+        case SendResult::Ok:
+            logLine(F("[tcp] sent"));
+            xQueueSend(g_freeQueue, &pendingSlotIdx, portMAX_DELAY);
+            hasPending = false;
+            break;
+        case SendResult::RetryableFail:
+            // 0 バイト失敗時は切断してバックオフ後に同じ通報を再送する
+            wifiClient.stop();
+            tcpStarted = true;
+            lastTcpAttempt = millis();
+            logLine(F("[tcp] send failed (will retry)"));
+            break;
+        case SendResult::PartialDrop:
+            // 部分書き込み済みのため、破損・重複行を防ぐため再送せず破棄する
+            wifiClient.stop();
+            tcpStarted = true;
+            lastTcpAttempt = millis();
+            g_droppedPartial.fetch_add(1, std::memory_order_relaxed);
+            logLine(F("[tcp] partial write dropped (no retry)"));
+            xQueueSend(g_freeQueue, &pendingSlotIdx, portMAX_DELAY);
+            hasPending = false;
+            break;
+    }
 }
 
 // Wi-Fi 接続・TCP 再接続・Serial エコー・送信を担当するタスク。
@@ -337,12 +383,8 @@ static void networkTask(void* /*pvParameters*/) {
     for (;;) {
         drainTxCounters();
 
-        // 接続状態や pending の有無に関わらず、独立エコーキューの JSON を即時出力する
-        uint8_t echoIdx = 0;
-        while (xQueueReceive(g_echoQueue, &echoIdx, 0) == pdTRUE) {
-            printJsonLine(g_echoSlots[echoIdx]);
-            xQueueSend(g_echoFreeQueue, &echoIdx, portMAX_DELAY);
-        }
+        // 接続状態や pending の有無に関わらず、独立エコーキューの JSON を上限付きで排出する
+        drainEchoQueue();
 
         const bool wifiConnected = (WiFi.status() == WL_CONNECTED);
         const bool tcpConnected  = wifiConnected && wifiClient.connected();
@@ -382,30 +424,8 @@ static void networkTask(void* /*pvParameters*/) {
         }
 
         if (hasPending) {
-            switch (sendJsonLine(g_txSlots[pendingSlotIdx])) {
-                case SendResult::Ok:
-                    logLine(F("[tcp] sent"));
-                    xQueueSend(g_freeQueue, &pendingSlotIdx, portMAX_DELAY);
-                    hasPending = false;
-                    break;
-                case SendResult::RetryableFail:
-                    // 0 バイト失敗時は切断してバックオフ後に同じ通報を再送する
-                    wifiClient.stop();
-                    tcpStarted = true;
-                    lastTcpAttempt = millis();
-                    logLine(F("[tcp] send failed (will retry)"));
-                    break;
-                case SendResult::PartialDrop:
-                    // 部分書き込み済みのため、破損・重複行を防ぐため再送せず破棄する
-                    wifiClient.stop();
-                    tcpStarted = true;
-                    lastTcpAttempt = millis();
-                    g_droppedPartial.fetch_add(1, std::memory_order_relaxed);
-                    logLine(F("[tcp] partial write dropped (no retry)"));
-                    xQueueSend(g_freeQueue, &pendingSlotIdx, portMAX_DELAY);
-                    hasPending = false;
-                    break;
-            }
+            handleSendResult(sendJsonLine(g_txSlots[pendingSlotIdx]),
+                             pendingSlotIdx, hasPending, tcpStarted, lastTcpAttempt);
         }
     }
 }
