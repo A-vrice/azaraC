@@ -27,11 +27,11 @@
 // ないため、実効容量は pending 1 件 + 待ち 3 件となり、満杯時に捨てられるのは 2 番目に
 // 古い通報からである。特定の通報で必ず切断するサーバーでは pending が滞留し、後続も送れない。
 // 0 バイト送信失敗（RetryableFail）は該当メッセージを保持し再接続後に全文を再送する。
-// 1 バイト以上送信済みで失敗した場合（PartialDrop）は破損・重複行を防ぐため再送せず
-// 破棄し、接続を切断して件数を数える。半開き接続で書き込みがバッファに入ったまま未達に
-// なった場合は検出できず、再送もされない。
-// Serial エコーは TX とは独立したエコーキュー（kEchoQueueSize = 4 件）経由で networkTask が
-// 接続状態や pending の有無に関わらず即時出力する（満杯時はエコーのみ破棄し件数を数える）。
+// 1 バイト以上送信済みで失敗した場合（PartialFail）も切断して全文を再送し、件数を数える。
+// 改行は最後に送るため、受信側は切断時に改行の無い行を破棄すること。半開き接続で
+// 書き込みがバッファに入ったまま未達になった場合は検出できず、再送もされない。
+// Serial エコーは TX とは独立したエコーキュー（kEchoQueueSize = 4 件）経由で echoTask が
+// ネットワーク接続待ちの影響を受けずに出力する（満杯時はエコーのみ破棄し件数を数える）。
 // 受信側で遅延到着が問題になる場合はタイムスタンプ等で判定すること。
 
 #if !defined(ESP32)
@@ -70,6 +70,7 @@ static constexpr size_t   kEchoQueueSize       = kTxQueueSize;
 // loop() でのヒープ確保・断片化も避けられる。
 static constexpr size_t   kJsonBufSize         = 8192;
 static constexpr uint32_t kNetTaskStackSize    = 6144; // バイト単位（ESP32 FreeRTOS）
+static constexpr uint32_t kEchoTaskStackSize   = 3072; // バイト単位
 static constexpr uint32_t kReconnectIntervalMs = 5000;
 static constexpr int32_t  kTcpConnectTimeoutMs = 3000;
 
@@ -91,7 +92,17 @@ struct TxSlot {
 
 // Arduino の .ino プリプロセッサは最初の関数定義より前に自動プロトタイプを挿入するため、
 // 関数戻り値に使う enum class はここで先に宣言しておく。
-enum class SendResult { Ok, RetryableFail, PartialDrop };
+enum class SendResult { Ok, RetryableFail, PartialFail };
+
+// networkTask の状態。自動プロトタイプより前に宣言する必要がある。
+struct NetState {
+    uint32_t lastWifiAttempt = 0;
+    uint32_t lastTcpAttempt  = 0;
+    bool     wifiStarted     = false;
+    bool     tcpStarted      = false;
+    bool     hasPending      = false;
+    uint8_t  pendingSlotIdx  = 0;
+};
 
 static TxSlot          g_txSlots[kTxQueueSize];
 static TxSlot          g_loopScratch;
@@ -110,7 +121,8 @@ static uint8_t         g_echoQueueStorage[kEchoQueueSize];
 static QueueHandle_t   g_echoFreeQueue = nullptr;
 static QueueHandle_t   g_echoQueue     = nullptr;
 
-static bool g_netTaskStarted = false;
+static bool g_netTaskStarted  = false;
+static bool g_echoTaskStarted = false;
 
 // loop() が g_serialMutex でブロックされないよう、エラー件数はアトミックカウンタに積み、
 // networkTask 側でまとめて Serial に出力する。
@@ -118,7 +130,7 @@ static std::atomic<uint32_t> g_droppedOldest{0};
 static std::atomic<uint32_t> g_skippedTooLarge{0};
 static std::atomic<uint32_t> g_droppedFull{0};
 static std::atomic<uint32_t> g_echoDropped{0};
-static std::atomic<uint32_t> g_droppedPartial{0};
+static std::atomic<uint32_t> g_resentPartial{0};
 
 static void lockSerial() {
     if (g_serialMutex) xSemaphoreTake(g_serialMutex, portMAX_DELAY);
@@ -147,7 +159,7 @@ static void drainTxCounters() {
     logCounterIfNonZero(F("[tcp] dropped oldest (TX queue full): "), g_droppedOldest);
     logCounterIfNonZero(F("[tcp] skipped (JSON exceeds buffer): "), g_skippedTooLarge);
     logCounterIfNonZero(F("[tcp] dropped (TX queue full): "), g_droppedFull);
-    logCounterIfNonZero(F("[tcp] dropped (partial write): "), g_droppedPartial);
+    logCounterIfNonZero(F("[tcp] partial write, resending: "), g_resentPartial);
     logCounterIfNonZero(F("[serial] echo dropped (echo queue full): "), g_echoDropped);
 }
 
@@ -250,7 +262,7 @@ static SendResult sendJsonLine(const TxSlot& slot) {
         totalSent += writeAll(&kNewline, 1);
     }
     if (totalSent == 0) return SendResult::RetryableFail;
-    if (totalSent < slot.len + 1) return SendResult::PartialDrop;
+    if (totalSent < slot.len + 1) return SendResult::PartialFail;
     // 全バイト書き込み済みなら connected() を再確認せず Ok を返す（直後の切断で再送すると重複するため）。
     return SendResult::Ok;
 }
@@ -271,6 +283,18 @@ static void enqueueEcho(const char* buf, size_t len) {
     std::memcpy(g_echoSlots[echoIdx].buf, buf, len + 1);
     g_echoSlots[echoIdx].len = len;
     xQueueSend(g_echoQueue, &echoIdx, 0);
+}
+
+// 満杯検出後のスロット確保。シリアライズ中に返却された空き枠を優先し、無ければ最古を破棄する。
+static bool acquireOverflowSlot(uint8_t& slotIdx) {
+    if (xQueueReceive(g_freeQueue, &slotIdx, 0) == pdTRUE) return true;
+    if (xQueueReceive(g_readyQueue, &slotIdx, 0) == pdTRUE) {
+        g_droppedOldest.fetch_add(1, std::memory_order_relaxed);
+        return true;
+    }
+    if (xQueueReceive(g_freeQueue, &slotIdx, 0) == pdTRUE) return true;
+    g_droppedFull.fetch_add(1, std::memory_order_relaxed);
+    return false;
 }
 
 static void handleDecodedMessage(const azaraC::Message& m, size_t maxJsonLen = kJsonBufSize) {
@@ -314,14 +338,7 @@ static void handleDecodedMessage(const azaraC::Message& m, size_t maxJsonLen = k
         return;
     }
 
-    if (xQueueReceive(g_freeQueue, &slotIdx, 0) == pdTRUE) {
-        // スクラッチへのシリアライズ中に空き枠が返却されていた場合は再利用し、不要な追い出しを避ける
-    } else if (xQueueReceive(g_readyQueue, &slotIdx, 0) == pdTRUE) {
-        g_droppedOldest.fetch_add(1, std::memory_order_relaxed);
-    } else if (xQueueReceive(g_freeQueue, &slotIdx, 0) != pdTRUE) {
-        g_droppedFull.fetch_add(1, std::memory_order_relaxed);
-        return;
-    }
+    if (!acquireOverflowSlot(slotIdx)) return;
 
     std::memcpy(g_txSlots[slotIdx].buf, g_loopScratch.buf, written + 1);
     g_txSlots[slotIdx].len = written;
@@ -357,77 +374,85 @@ static void handleSendResult(SendResult res, uint8_t& pendingSlotIdx, bool& hasP
             lastTcpAttempt = millis();
             logLine(F("[tcp] send failed (will retry)"));
             break;
-        case SendResult::PartialDrop:
-            // 部分書き込み済みのため、破損・重複行を防ぐため再送せず破棄する
+        case SendResult::PartialFail:
+            // 改行は最後に送るため受信側は未完の行を破棄できる。切断して同じ通報を全文再送する
             wifiClient.stop();
             tcpStarted = true;
             lastTcpAttempt = millis();
-            g_droppedPartial.fetch_add(1, std::memory_order_relaxed);
-            logLine(F("[tcp] partial write dropped (no retry)"));
-            xQueueSend(g_freeQueue, &pendingSlotIdx, portMAX_DELAY);
-            hasPending = false;
+            g_resentPartial.fetch_add(1, std::memory_order_relaxed);
+            logLine(F("[tcp] partial write (will resend)"));
             break;
     }
 }
 
-// Wi-Fi 接続・TCP 再接続・Serial エコー・送信を担当するタスク。
-// シングルコア（ESP32-C3 / C6）でも動作するようコア固定しない。
-static void networkTask(void* /*pvParameters*/) {
-    uint32_t lastWifiAttempt = 0;
-    uint32_t lastTcpAttempt  = 0;
-    bool     wifiStarted     = false;
-    bool     tcpStarted      = false;
-    bool     hasPending      = false;
-    uint8_t  pendingSlotIdx  = 0;
+// Serial エコー専用タスク。Wi-Fi/TCP の接続待ち（最大約 10 秒）の影響を受けない。
+static void echoTaskStep(TickType_t waitTicks) {
+    uint8_t echoIdx = 0;
+    if (xQueueReceive(g_echoQueue, &echoIdx, waitTicks) == pdTRUE) {
+        printJsonLine(g_echoSlots[echoIdx]);
+        xQueueSend(g_echoFreeQueue, &echoIdx, portMAX_DELAY);
+    }
+}
 
-    for (;;) {
-        drainTxCounters();
+static void echoTask(void* /*pvParameters*/) {
+    for (;;) echoTaskStep(portMAX_DELAY);
+}
 
-        // 接続状態や pending の有無に関わらず、独立エコーキューの JSON を上限付きで排出する
-        drainEchoQueue();
+// networkTask の 1 周分（テストから直接呼べるように分離）
+static void networkTaskStep(NetState& st) {
+    drainTxCounters();
 
-        const bool wifiConnected = (WiFi.status() == WL_CONNECTED);
-        const bool tcpConnected  = wifiConnected && wifiClient.connected();
+    // エコータスクを生成できなかった場合のみ、ここで上限付きで排出する
+    if (!g_echoTaskStarted) drainEchoQueue();
 
-        if (!hasPending) {
-            const TickType_t waitTicks = tcpConnected ? pdMS_TO_TICKS(50) : 0;
-            if (xQueueReceive(g_readyQueue, &pendingSlotIdx, waitTicks) == pdTRUE) {
-                hasPending = true;
-            }
-        }
+    const bool wifiConnected = (WiFi.status() == WL_CONNECTED);
+    const bool tcpConnected  = wifiConnected && wifiClient.connected();
 
-        if (!wifiConnected) {
-            setStatusLED(false);
-            uint32_t now = millis();
-            if (!wifiStarted || (now - lastWifiAttempt >= kReconnectIntervalMs)) {
-                const bool firstAttempt = !wifiStarted;
-                wifiStarted = true;
-                connectWiFi(firstAttempt);
-                // connectWiFi() は最大約10秒ブロックするため、完了時刻を基準に再接続間隔を空ける
-                lastWifiAttempt = millis();
-            }
-            vTaskDelay(pdMS_TO_TICKS(100));
-            continue;
-        }
-
-        setStatusLED(true);
-
-        if (!wifiClient.connected()) {
-            uint32_t now = millis();
-            if (!tcpStarted || (now - lastTcpAttempt >= kReconnectIntervalMs)) {
-                tcpStarted = true;
-                connectServer();
-                lastTcpAttempt = millis();
-            }
-            vTaskDelay(pdMS_TO_TICKS(50));
-            continue;
-        }
-
-        if (hasPending) {
-            handleSendResult(sendJsonLine(g_txSlots[pendingSlotIdx]),
-                             pendingSlotIdx, hasPending, tcpStarted, lastTcpAttempt);
+    if (!st.hasPending) {
+        const TickType_t waitTicks = tcpConnected ? pdMS_TO_TICKS(50) : 0;
+        if (xQueueReceive(g_readyQueue, &st.pendingSlotIdx, waitTicks) == pdTRUE) {
+            st.hasPending = true;
         }
     }
+
+    if (!wifiConnected) {
+        setStatusLED(false);
+        uint32_t now = millis();
+        if (!st.wifiStarted || (now - st.lastWifiAttempt >= kReconnectIntervalMs)) {
+            const bool firstAttempt = !st.wifiStarted;
+            st.wifiStarted = true;
+            connectWiFi(firstAttempt);
+            // connectWiFi() は最大約10秒ブロックするため、完了時刻を基準に再接続間隔を空ける
+            st.lastWifiAttempt = millis();
+        }
+        vTaskDelay(pdMS_TO_TICKS(100));
+        return;
+    }
+
+    setStatusLED(true);
+
+    if (!wifiClient.connected()) {
+        uint32_t now = millis();
+        if (!st.tcpStarted || (now - st.lastTcpAttempt >= kReconnectIntervalMs)) {
+            st.tcpStarted = true;
+            connectServer();
+            st.lastTcpAttempt = millis();
+        }
+        vTaskDelay(pdMS_TO_TICKS(50));
+        return;
+    }
+
+    if (st.hasPending) {
+        handleSendResult(sendJsonLine(g_txSlots[st.pendingSlotIdx]),
+                         st.pendingSlotIdx, st.hasPending, st.tcpStarted, st.lastTcpAttempt);
+    }
+}
+
+// Wi-Fi 接続・TCP 再接続・送信を担当するタスク。
+// シングルコア（ESP32-C3 / C6）でも動作するようコア固定しない。
+static void networkTask(void* /*pvParameters*/) {
+    NetState st;
+    for (;;) networkTaskStep(st);
 }
 
 void setup() {
@@ -464,6 +489,10 @@ void setup() {
 #endif
 
     // loop() より先にネットワーク接続を開始しないことで、起動直後から UART を読み続けられる
+    // エコータスクを先に生成し、networkTask 開始時点で g_echoTaskStarted を確定させる
+    g_echoTaskStarted =
+        xTaskCreate(echoTask, "azaraC_echo", kEchoTaskStackSize, nullptr, 1, nullptr) == pdPASS;
+    if (!g_echoTaskStarted) logLine(F("[serial] echo task creation failed"));
     BaseType_t rc = xTaskCreate(networkTask, "azaraC_net", kNetTaskStackSize, nullptr, 1, nullptr);
     g_netTaskStarted = (rc == pdPASS);
     if (!g_netTaskStarted) {

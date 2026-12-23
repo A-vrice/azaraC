@@ -36,11 +36,12 @@ void resetQueuesAndSerial() {
     wifiClient = WiFiClient{};
     g_xTaskCreateReturn = pdPASS;
     g_netTaskStarted = true;
+    g_echoTaskStarted = true;
     g_droppedOldest.store(0);
     g_skippedTooLarge.store(0);
     g_droppedFull.store(0);
     g_echoDropped.store(0);
-    g_droppedPartial.store(0);
+    g_resentPartial.store(0);
     g_serialMutex = xSemaphoreCreateMutexStatic(&g_serialMutexBuffer);
     g_freeQueue = xQueueCreateStatic(kTxQueueSize, sizeof(uint8_t), g_freeQueueStorage, &g_freeQueueBuffer);
     g_readyQueue = xQueueCreateStatic(kTxQueueSize, sizeof(uint8_t), g_readyQueueStorage, &g_readyQueueBuffer);
@@ -64,7 +65,13 @@ TEST_CASE("WiFi: setup expands UART RX buffer and initializes queues") {
     g_readyQueue = nullptr;
     g_echoFreeQueue = nullptr;
     g_echoQueue = nullptr;
+    g_echoTaskStarted = false;
     setup();
+    REQUIRE(g_freeQueue != nullptr);
+    REQUIRE(g_readyQueue != nullptr);
+    REQUIRE(g_echoFreeQueue != nullptr);
+    REQUIRE(g_echoQueue != nullptr);
+    CHECK(g_echoTaskStarted);
     CHECK(Serial1.rxBufferSize == kUartRxBufferSize);
     CHECK(Serial1.rxBufferSize >= 2048);
     CHECK(g_serialMutex != nullptr);
@@ -79,7 +86,7 @@ TEST_CASE("WiFi: setup expands UART RX buffer and initializes queues") {
     CHECK(g_netTaskStarted);
 }
 
-TEST_CASE("WiFi: sendJsonLine distinguishes Ok, RetryableFail, and PartialDrop") {
+TEST_CASE("WiFi: sendJsonLine distinguishes Ok, RetryableFail, and PartialFail") {
     resetQueuesAndSerial();
     StringPrint reference;
     azaraC::toJson(msg, reference);
@@ -119,7 +126,7 @@ TEST_CASE("WiFi: sendJsonLine distinguishes Ok, RetryableFail, and PartialDrop")
     CHECK(hasPending);
     CHECK(tcpStarted);
     CHECK(g_freeQueue->count == kTxQueueSize - 1);
-    CHECK(g_droppedPartial.load() == 0);
+    CHECK(g_resentPartial.load() == 0);
     CHECK(wifiClient.connections == 1);
     REQUIRE(connectServer());
     wifiClient.budget = SIZE_MAX;
@@ -131,7 +138,7 @@ TEST_CASE("WiFi: sendJsonLine distinguishes Ok, RetryableFail, and PartialDrop")
     CHECK_FALSE(hasPending);
     CHECK(g_freeQueue->count == kTxQueueSize);
 
-    // 3. 本文途中・改行直前での失敗は PartialDrop を返し、切断・破棄して再送しない
+    // 3. 本文途中・改行直前での失敗は PartialFail を返し、切断して全文を再送する
     for (size_t budget : {size_t{4}, line.size() - 1}) {
         CAPTURE(budget);
         resetQueuesAndSerial();
@@ -147,16 +154,25 @@ TEST_CASE("WiFi: sendJsonLine distinguishes Ok, RetryableFail, and PartialDrop")
         wifiClient.budget = budget;
         wifiClient.failAfterShortWrite = true;
         const SendResult dropRes = sendJsonLine(g_txSlots[dropIdx]);
-        CHECK(dropRes == SendResult::PartialDrop);
+        CHECK(dropRes == SendResult::PartialFail);
         CHECK(wifiClient.sent == line.substr(0, budget));
         handleSendResult(dropRes, dropIdx, dropPending, dropTcpStarted, dropLastAttempt);
         CHECK_FALSE(wifiClient.connected());
-        CHECK_FALSE(dropPending);
+        CHECK(dropPending);
         CHECK(dropTcpStarted);
         CHECK(dropLastAttempt == 5000);
-        CHECK(g_freeQueue->count == kTxQueueSize);
-        CHECK(g_droppedPartial.load() == 1);
         now = 0;
+        CHECK(g_freeQueue->count == kTxQueueSize - 1);
+        CHECK(g_resentPartial.load() == 1);
+
+        // 再接続後は同じ通報を全文送り、スロットを返却する
+        REQUIRE(connectServer());
+        wifiClient.budget = SIZE_MAX;
+        const SendResult again = sendJsonLine(g_txSlots[dropIdx]);
+        CHECK(wifiClient.sent == line);
+        handleSendResult(again, dropIdx, dropPending, dropTcpStarted, dropLastAttempt);
+        CHECK_FALSE(dropPending);
+        CHECK(g_freeQueue->count == kTxQueueSize);
     }
 }
 
@@ -173,6 +189,107 @@ TEST_CASE("WiFi: connectServer respects timeout and disconnects on failure") {
     CHECK_FALSE(connectServer());
     CHECK_FALSE(wifiClient.connected());
     CHECK(wifiClient.connections == 1);
+}
+
+TEST_CASE("WiFi: disconnect right after a complete line is Ok, not a resend") {
+    resetQueuesAndSerial();
+    TxSlot& slot = g_txSlots[0];
+    slot.len = 4;
+    std::memcpy(slot.buf, "abcd", 5);
+    REQUIRE(connectServer());
+    wifiClient.closeAfter = 5; // 本文 4 B + 改行
+    CHECK(sendJsonLine(slot) == SendResult::Ok);
+    CHECK(wifiClient.sent == "abcd\n");
+
+    wifiClient = WiFiClient{};
+    REQUIRE(connectServer());
+    wifiClient.closeAfter = 4; // 改行の前で切断
+    CHECK(sendJsonLine(slot) == SendResult::PartialFail);
+}
+
+TEST_CASE("WiFi: overflow prefers a returned free slot over evicting a queued report") {
+    resetQueuesAndSerial();
+    uint8_t idx = 0;
+    REQUIRE(xQueueReceive(g_freeQueue, &idx, 0) == pdTRUE);
+    REQUIRE(xQueueSend(g_readyQueue, &idx, 0) == pdTRUE);
+    uint8_t got = 255;
+    REQUIRE(acquireOverflowSlot(got));
+    CHECK(got != idx);
+    CHECK(g_readyQueue->count == 1);
+    CHECK(g_droppedOldest.load() == 0);
+}
+
+TEST_CASE("WiFi: drainEchoQueue stops at its bound") {
+    resetQueuesAndSerial();
+    for (int i = 0; i < 3; ++i) enqueueEcho("x", 1);
+    CHECK(drainEchoQueue(2) == 2);
+    CHECK(g_echoQueue->count == 1);
+}
+
+TEST_CASE("WiFi: networkTaskStep sends a queued report and releases the slot") {
+    resetQueuesAndSerial();
+    uint8_t idx = 0;
+    REQUIRE(xQueueReceive(g_freeQueue, &idx, 0) == pdTRUE);
+    g_txSlots[idx].len = 2;
+    std::memcpy(g_txSlots[idx].buf, "{}", 3);
+    REQUIRE(xQueueSend(g_readyQueue, &idx, 0) == pdTRUE);
+
+    NetState st;
+    networkTaskStep(st); // TCP 接続
+    CHECK(wifiClient.connections == 1);
+    CHECK(wifiClient.sent.empty());
+    networkTaskStep(st); // 送信
+    CHECK(wifiClient.sent == "{}\n");
+    CHECK_FALSE(st.hasPending);
+    CHECK(g_freeQueue->count == kTxQueueSize);
+}
+
+TEST_CASE("WiFi: after a partial write the next network steps resend the whole report") {
+    resetQueuesAndSerial();
+    now = 0;
+    uint8_t idx = 0;
+    REQUIRE(xQueueReceive(g_freeQueue, &idx, 0) == pdTRUE);
+    g_txSlots[idx].len = 4;
+    std::memcpy(g_txSlots[idx].buf, "abcd", 5);
+    REQUIRE(xQueueSend(g_readyQueue, &idx, 0) == pdTRUE);
+
+    NetState st;
+    networkTaskStep(st); // TCP 接続
+    wifiClient.budget = 2;
+    wifiClient.failAfterShortWrite = true;
+    networkTaskStep(st); // 部分書き込みで失敗
+    CHECK(wifiClient.sent == "ab");
+
+    wifiClient.budget = SIZE_MAX;
+    now = kReconnectIntervalMs;
+    networkTaskStep(st); // 再接続
+    CHECK(wifiClient.connections == 2);
+    networkTaskStep(st); // 全文を再送
+    CHECK(wifiClient.sent == "abcd\n");
+    CHECK(g_freeQueue->count == kTxQueueSize);
+    now = 0;
+}
+
+TEST_CASE("WiFi: networkTaskStep drains echo only when the echo task is missing") {
+    resetQueuesAndSerial();
+    NetState st;
+    enqueueEcho("x", 1);
+    networkTaskStep(st);
+    CHECK(g_echoQueue->count == 1);
+    g_echoTaskStarted = false;
+    networkTaskStep(st);
+    CHECK(g_echoQueue->count == 0);
+    CHECK(g_echoFreeQueue->count == kEchoQueueSize);
+}
+
+TEST_CASE("WiFi: echoTaskStep prints one line and returns the slot") {
+    resetQueuesAndSerial();
+    enqueueEcho("x", 1);
+    enqueueEcho("y", 1);
+    echoTaskStep(0);
+    CHECK(Serial.str().find('x') != std::string::npos);
+    CHECK(g_echoQueue->count == 1);
+    CHECK(g_echoFreeQueue->count == kEchoQueueSize - 1);
 }
 
 #if AZARAC_ENABLE_SEISMIC
