@@ -15,6 +15,7 @@ jobs:
   # ゲートはここでは回さない: 信頼外コードが作業ツリーのテストや Makefile を
   # 書き換え得るため、合否は trusted な checkout を持つ validate ジョブで決める。
   generate:
+    timeout-minutes: 15
     runs-on: ubuntu-latest
     permissions:
       contents: read
@@ -78,6 +79,7 @@ jobs:
   # 後なので、そこにあるテストや Makefile を使って合否を決めない。artifact の JSON は
   # import がスキーマ検証し、そのデータだけを trusted な描画器へ渡してヘッダを生成する。
   validate:
+    timeout-minutes: 30
     needs: generate
     if: needs.generate.outputs.changed == 'true'
     runs-on: ubuntu-latest
@@ -104,6 +106,22 @@ jobs:
 
       - name: Render definition headers
         run: python3 scripts/gen/gen_definitions.py --from-json "$RUNNER_TEMP/definitions.json" --out-dir src/definition
+
+      # 描画直後（ゲート前）に $RUNNER_TEMP へパッケージ化・アップロードする。
+      # 同一 run で validate を再実行できるよう overwrite: true を指定。
+      # ゲート失敗時も artifact は 1 日保持されるが、write 権限を持つ pr ジョブへの
+      # 受け渡しは needs: [generate, validate] で全ゲート通過時のみ。手書きヘッダは artifact に含めない。
+      - name: Package rendered definitions
+        run: tar czf "$RUNNER_TEMP/rendered-definitions.tar.gz" src/definition/*.h .azarashi-version
+
+      - name: Upload rendered definitions
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+        with:
+          name: rendered-definitions
+          path: ${{ runner.temp }}/rendered-definitions.tar.gz
+          retention-days: 1
+          overwrite: true
+          if-no-files-found: error
 
       # 既定の GITHUB_TOKEN で作った PR は push では CI が起動せず、pull_request も
       # 「承認待ち」で止まる（GitHub の仕様）。無人実行では誰も承認しないため、
@@ -151,24 +169,13 @@ jobs:
               --build-property "compiler.cpp.extra_flags=-std=gnu++17"
           done
 
-      # 描画済みヘッダは trusted な validate ジョブの出力。全ゲートを通ったときだけ
-      # write 権限を持つ pr ジョブへ渡す。手書きヘッダは artifact に含めない。
-      - name: Package rendered definitions
-        run: tar czf rendered-definitions.tar.gz src/definition/*.h .azarashi-version
-
-      - name: Upload rendered definitions
-        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
-        with:
-          name: rendered-definitions
-          path: rendered-definitions.tar.gz
-          retention-days: 1
-
   # write 権限を持つのはこのジョブだけ。信頼外コード（azarashi）はもちろん、JSON の
   # パースや C++ の描画もここでは実行しない。validate が描画したヘッダと版マーカーを、
   # ファイル名だけ検証して取り込み、PR を作るだけにする。
   pr:
+    timeout-minutes: 10
     needs: [generate, validate]
-    if: needs.generate.outputs.changed == 'true'
+    if: success() && needs.generate.outputs.changed == 'true'
     runs-on: ubuntu-latest
     permissions:
       contents: write
@@ -211,6 +218,6 @@ jobs:
             | Previous | `${{ needs.generate.outputs.current }}` |
             | New | `${{ needs.generate.outputs.latest }}` |
 
-            The read-only `generate` job exported only JSON data. The read-only `validate` job schema-validated that JSON, rendered these headers with the trusted generator, and passed host tests (`make -C test run`), the AVR label-size gate (`make -C test bench`), and static analysis (`make -C test check`: cppcheck + `-Werror`) before uploading them. This `pr` job imports only the rendered headers and version marker, then opens the PR.
+            The read-only `generate` job exported only JSON data. The read-only `validate` job schema-validated that JSON, rendered these headers with the trusted generator, uploaded the rendered archive immediately after rendering, and passed host tests (`make -C test run`), the AVR label-size gate (`make -C test bench`), static analysis (`make -C test check`: cppcheck + `-Werror`), and `arduino-cli` compile checks (`rp2040:rp2040:rpipico`, `rp2040:rp2040:rpipico2`, `esp32:esp32:esp32s3`). This `pr` job imports only the rendered headers and version marker after all gates pass, then opens the PR.
 
             Changes are in `src/definition/` (generated tables only; the two hand-written headers are listed in the generator's extra_headers and are not touched). Do not edit the generated files manually.

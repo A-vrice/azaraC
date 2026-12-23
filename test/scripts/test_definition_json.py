@@ -8,6 +8,9 @@ import re
 import sys
 import tarfile
 import tempfile
+import contextlib
+import os
+import zlib
 import unittest
 from pathlib import Path
 from unittest import mock
@@ -446,6 +449,143 @@ class DefinitionJsonTest(unittest.TestCase):
             self.assertIn('#include "qzss_dcr_jma_test_table.h"', index)
             self.assertIn('#include "manual/ublox_qzss_svid_prn_map.h"', index)
             self.assertIn('#include "manual/qzss_dcx_camf_a3_provider_identifier.h"', index)
+
+
+
+    def test_bounded_gzip_stream_enforces_exact_and_plus_one_stream_limits(self):
+        payload = b"x" * 2048
+        with tempfile.TemporaryDirectory() as tmp:
+            archive_path = Path(tmp) / "exact.gz"
+            archive_path.write_bytes(gzip.compress(payload))
+
+            self.assertEqual(
+                import_definitions.read_bounded_gzip_stream(archive_path, 4096, len(payload)),
+                payload,
+            )
+            with self.assertRaisesRegex(ValueError, "exceeds"):
+                import_definitions.read_bounded_gzip_stream(
+                    archive_path, 4096, len(payload) - 1
+                )
+
+    def test_bounded_gzip_stream_enforces_exact_and_plus_one_compressed_limits(self):
+        compressed = gzip.compress(b"hello world")
+        with tempfile.TemporaryDirectory() as tmp:
+            archive_path = Path(tmp) / "exact_compressed.gz"
+            archive_path.write_bytes(compressed)
+
+            self.assertEqual(
+                import_definitions.read_bounded_gzip_stream(
+                    archive_path, len(compressed), 1024
+                ),
+                b"hello world",
+            )
+            with self.assertRaisesRegex(ValueError, "compressed data exceeds"):
+                import_definitions.read_bounded_gzip_stream(
+                    archive_path, len(compressed) - 1, 1024
+                )
+
+    def test_import_rejects_large_pax_headers_before_tarfile_open(self):
+        for typeflag in (b"x", b"g"):
+            with self.subTest(typeflag=typeflag):
+                buf = io.BytesIO()
+                with tarfile.open(fileobj=buf, mode="w:gz", format=tarfile.PAX_FORMAT) as tf:
+                    pax_body = b"64000 comment=" + b"a" * 63980 + b"\n"
+                    info = tarfile.TarInfo("PaxHeaders.0/test")
+                    info.type = typeflag
+                    info.size = len(pax_body)
+                    tf.addfile(info, io.BytesIO(pax_body))
+                    ver = b"0.17.1\n"
+                    vinfo = tarfile.TarInfo(".azarashi-version")
+                    vinfo.size = len(ver)
+                    tf.addfile(vinfo, io.BytesIO(ver))
+
+                with tempfile.TemporaryDirectory() as tmp:
+                    archive_path = Path(tmp) / "pax.tar.gz"
+                    archive_path.write_bytes(buf.getvalue())
+                    out_path = Path(tmp) / "out.json"
+                    with mock.patch.object(
+                        import_definitions, "MAX_JSON_ARTIFACT_BYTES", 1024
+                    ), mock.patch.object(
+                        import_definitions, "MAX_STREAM_OVERHEAD_BYTES", 1024
+                    ), mock.patch.object(
+                        import_definitions.tarfile,
+                        "open",
+                        side_effect=AssertionError("tarfile.open should not be called"),
+                    ):
+                        with self.assertRaisesRegex(ValueError, "exceeds"):
+                            import_definitions.import_definition_json(
+                                archive_path, out_path, "0.17.1"
+                            )
+
+    def test_main_rejects_non_gzip_corrupt_and_truncated_gzip(self):
+        valid_gz = gzip.compress(b"valid payload data" * 10)
+        cases = [
+            ("non_gzip", b"not a gzip stream at all", gzip.BadGzipFile),
+            (
+                "invalid_deflate",
+                valid_gz[:10] + b"\x03\xff\xff\xff" + b"\x00" * 8,
+                zlib.error,
+            ),
+            ("truncated_gzip", valid_gz[:-5], EOFError),
+        ]
+        for label, content, expected_exc in cases:
+            with self.subTest(case=label):
+                with tempfile.TemporaryDirectory() as tmp:
+                    archive_path = Path(tmp) / f"{label}.tar.gz"
+                    archive_path.write_bytes(content)
+                    out_path = Path(tmp) / "out.json"
+                    with self.assertRaises(expected_exc):
+                        import_definitions.read_bounded_gzip_stream(archive_path, 4096, 4096)
+
+                    stderr = io.StringIO()
+                    with contextlib.redirect_stderr(stderr):
+                        rc = import_definitions.main(
+                            [
+                                str(archive_path),
+                                "--json-out",
+                                str(out_path),
+                                "--expected-version",
+                                "0.17.1",
+                            ]
+                        )
+                    self.assertEqual(rc, 2)
+                    self.assertIn("import_definitions: error:", stderr.getvalue())
+
+    def test_bounded_gzip_stream_rejects_concatenated_overflow_and_trailing_garbage(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            concat_path = Path(tmp) / "concat.gz"
+            concat_path.write_bytes(gzip.compress(b"a" * 60) + gzip.compress(b"b" * 60))
+            with self.assertRaisesRegex(ValueError, "exceeds"):
+                import_definitions.read_bounded_gzip_stream(concat_path, 4096, 100)
+
+            trailing_path = Path(tmp) / "trailing.gz"
+            trailing_path.write_bytes(gzip.compress(b"ok") + b"garbage")
+            with self.assertRaises(gzip.BadGzipFile):
+                import_definitions.read_bounded_gzip_stream(trailing_path, 4096, 1024)
+
+    @unittest.skipIf(
+        not (hasattr(os, "symlink") and hasattr(os, "O_NOFOLLOW")),
+        "os.symlink and os.O_NOFOLLOW are required",
+    )
+    def test_bounded_gzip_stream_rejects_symlink_input(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            target = Path(tmp) / "target.gz"
+            target.write_bytes(gzip.compress(b"hello"))
+            link = Path(tmp) / "link.gz"
+            try:
+                os.symlink(target, link)
+            except OSError as exc:
+                self.skipTest(f"cannot create symlink: {exc}")
+            with self.assertRaises((OSError, ValueError)):
+                import_definitions.read_bounded_gzip_stream(link, 4096, 1024)
+
+    @unittest.skipIf(not hasattr(os, "mkfifo"), "os.mkfifo not available")
+    def test_bounded_gzip_stream_rejects_fifo_input(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            fifo_path = Path(tmp) / "pipe.gz"
+            os.mkfifo(fifo_path)
+            with self.assertRaisesRegex(ValueError, "not a regular file"):
+                import_definitions.read_bounded_gzip_stream(fifo_path, 4096, 1024)
 
 
 if __name__ == "__main__":
