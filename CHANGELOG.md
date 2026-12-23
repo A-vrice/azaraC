@@ -9,7 +9,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
-- **緊急地震速報の仮定震源フラグ**: `EewData::isAssumedHypocenter()` と、JSONの `data.assumed_hypocenter`（真偽値、常時出力）を追加した。仕様は深さ10km・M1.0の組を仮定震源の印と定めるが、これまでは実際の値と区別できなかった。生コードとラベル、構造体のサイズは変わらない。
+- **緊急地震速報の仮定震源フラグ**: `EewData::isAssumedHypocenter()` と、JSONの `data.assumed_hypocenter`（真偽値、常時出力）を追加した。仕様は深さ10km・M1.0の組を仮定震源の印と定めるが、これまでは実際の値と区別できなかった。生コードとラベル、構造体のサイズは変わらない。キーの追加だけなので `schema_version` は3のままとし、この運用を `docs/json-formats.md` に明記した。
 
 ### Fixed
 

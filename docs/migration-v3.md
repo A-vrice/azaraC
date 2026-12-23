@@ -40,7 +40,7 @@ if (parser.getNankaiProgress(key, progress)) {
 
 ### JSON スキーマ
 
-`toJson()` の出力はMT=43とMT=44の両方で `schema_version: 3` になります。厳密に検証する読み手は、従来の出力を版2、新しい出力を版3として区別してください。主な変更点は次のとおりです。全体の構造は [JSON出力仕様](json-formats.md) を参照してください。
+`toJson()` の出力はMT=43とMT=44の両方で `schema_version: 3` になります。厳密に検証する読み手は、従来の出力を版2、新しい出力を版3として区別してください。版3のままキーが追加されることがあるので、未知のキーは無視してください。主な変更点は次のとおりです。全体の構造は [JSON出力仕様](json-formats.md) を参照してください。
 
 - 津波の `data` に `notifications` 配列を追加しました。通知がない場合も空配列を出力します。
 - ルート直下に `is_test` を追加しました。MT=43は `report_classification` が `7` なら `true`、`1..3` なら `false`、未知値や予約値は `null` です。MT=44は `dcx_type` が `"NULL"` なら `null`、`a1` が `0` なら `true`、`1..3` なら `false`、未知値は `null` です。`invalid_mt43` / `invalid_mt44` / `unsupported_msg_type` では省略します。
