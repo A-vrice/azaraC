@@ -210,7 +210,7 @@ azarashiは同コードを `status: "undefined"` として区別する。
 | `max_wind` 0 / `max_gust` 0 | `不明` / `Unknown` | センチネル |
 
 緊急地震速報の `assumed_hypocenter` が `true` のときは仮定震源による発表で、`depth` 10 と `magnitude` 10 は固定値である（IS-QZSS-DCR-017 Table 4.1.2-5）。
-`depth_label` / `magnitude_label` は生コードどおり `10km` / `1.0` のまま出るため、表示や規模による絞り込みの前に必ず `assumed_hypocenter` を確認すること。
+`depth_label` / `magnitude_label` は生コードどおり `10km` / `1.0`（英語のみの構成では `10 km` / `1.0`、日英とも無効なら `null`）のまま出るため、表示や規模による絞り込みの前に必ず `assumed_hypocenter` を確認すること。
 
 センチネルは全フィールド共通ではなく、例えば `depth` の0は `0km`、`pressure` の0は `0hPa`、`elapsed` の0は `0時間後` で、それぞれ実値として意味を持つ。
 ただし `number` の0は `typhoon_number` 表（1スタート）に無いため `number_label` は `null` となる。
