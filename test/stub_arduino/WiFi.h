@@ -16,9 +16,11 @@ inline WiFiStub WiFi;
 class WiFiClient {
 public:
     bool open = false;
+    bool failAfterShortWrite = false;
     int32_t connectDelayMs = 0;
     unsigned connections = 0;
     size_t budget = SIZE_MAX;
+    size_t closeAfter = SIZE_MAX; // この総バイト数を受け付けた直後に切断する
     std::string sent;
 
     bool connected() const { return open; }
@@ -33,10 +35,13 @@ public:
     size_t write(uint8_t b) { return write(&b, 1); }
     size_t write(const uint8_t* data, size_t size) {
         if (!open) return 0;
-        const size_t n = size < budget ? size : budget;
+        size_t n = size < budget ? size : budget;
+        if (n > closeAfter - sent.size()) n = closeAfter - sent.size();
         sent.append(reinterpret_cast<const char*>(data), n);
+        if (sent.size() >= closeAfter) open = false;
         // 一度だけ短い書き込みになってもソケットは接続中のままにする。
-        budget = n == size ? budget - n : SIZE_MAX;
+        // failAfterShortWrite が true の場合は次回以降の書き込みを 0 バイト失敗にする。
+        budget = (n == size) ? (budget - n) : (failAfterShortWrite ? 0 : SIZE_MAX);
         return n;
     }
 };
