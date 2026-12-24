@@ -35,6 +35,7 @@ void resetQueuesAndSerial() {
     Serial1.pos = 0;
     wifiClient = WiFiClient{};
     g_xTaskCreateReturn = pdPASS;
+    g_xTaskCreateStaticOk = true;
     g_netTaskStarted = true;
     g_echoTaskStarted = true;
     g_droppedOldest.store(0);
@@ -205,6 +206,12 @@ TEST_CASE("WiFi: disconnect right after a complete line is Ok, not a resend") {
     REQUIRE(connectServer());
     wifiClient.closeAfter = 4; // 改行の前で切断
     CHECK(sendJsonLine(slot) == SendResult::PartialFail);
+
+    wifiClient = WiFiClient{};
+    REQUIRE(connectServer());
+    wifiClient.closeAfter = 2; // 1 回の write の途中で切断
+    CHECK(sendJsonLine(slot) == SendResult::PartialFail);
+    CHECK(wifiClient.sent == "ab");
 }
 
 TEST_CASE("WiFi: overflow prefers a returned free slot over evicting a queued report") {
@@ -280,6 +287,15 @@ TEST_CASE("WiFi: networkTaskStep drains echo only when the echo task is missing"
     networkTaskStep(st);
     CHECK(g_echoQueue->count == 0);
     CHECK(g_echoFreeQueue->count == kEchoQueueSize);
+}
+
+TEST_CASE("WiFi: setup falls back to the network task when the echo task cannot be created") {
+    resetQueuesAndSerial();
+    g_xTaskCreateStaticOk = false;
+    setup();
+    CHECK_FALSE(g_echoTaskStarted);
+    CHECK(g_netTaskStarted);
+    CHECK(Serial.str().find("[serial] echo task creation failed") != std::string::npos);
 }
 
 TEST_CASE("WiFi: echoTaskStep prints one line and returns the slot") {

@@ -35,7 +35,8 @@ public:
     size_t write(uint8_t b) { return write(&b, 1); }
     size_t write(const uint8_t* data, size_t size) {
         if (!open) return 0;
-        const size_t n = size < budget ? size : budget;
+        size_t n = size < budget ? size : budget;
+        if (n > closeAfter - sent.size()) n = closeAfter - sent.size();
         sent.append(reinterpret_cast<const char*>(data), n);
         if (sent.size() >= closeAfter) open = false;
         // 一度だけ短い書き込みになってもソケットは接続中のままにする。

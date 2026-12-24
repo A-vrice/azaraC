@@ -124,6 +124,10 @@ static QueueHandle_t   g_echoQueue     = nullptr;
 static bool g_netTaskStarted  = false;
 static bool g_echoTaskStarted = false;
 
+// エコータスクはスタックと TCB を静的確保し、FreeRTOS のヒープを消費しない
+static StaticTask_t g_echoTaskBuffer;
+static StackType_t  g_echoTaskStack[kEchoTaskStackSize];
+
 // loop() が g_serialMutex でブロックされないよう、エラー件数はアトミックカウンタに積み、
 // networkTask 側でまとめて Serial に出力する。
 static std::atomic<uint32_t> g_droppedOldest{0};
@@ -491,7 +495,8 @@ void setup() {
     // loop() より先にネットワーク接続を開始しないことで、起動直後から UART を読み続けられる
     // エコータスクを先に生成し、networkTask 開始時点で g_echoTaskStarted を確定させる
     g_echoTaskStarted =
-        xTaskCreate(echoTask, "azaraC_echo", kEchoTaskStackSize, nullptr, 1, nullptr) == pdPASS;
+        xTaskCreateStatic(echoTask, "azaraC_echo", kEchoTaskStackSize, nullptr, 1,
+                          g_echoTaskStack, &g_echoTaskBuffer) != nullptr;
     if (!g_echoTaskStarted) logLine(F("[serial] echo task creation failed"));
     BaseType_t rc = xTaskCreate(networkTask, "azaraC_net", kNetTaskStackSize, nullptr, 1, nullptr);
     g_netTaskStarted = (rc == pdPASS);
