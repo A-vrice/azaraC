@@ -5,6 +5,13 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [Unreleased]
+
+### Added
+
+- **WebAssembly版を追加した**: `wasm/` でブラウザとNode.js向けにビルドできる。`src/` の復号処理は共通で、同じ入力と時計を与えたネイティブ版との差分テストをCIで行う。npmには未公開。
+- **`AZARAC_EXTERNAL_CLOCK` を追加した**: 1にすると、受信時刻を利用側の `azarac_now_ms()` から取る。時計を持たない環境や、記録時刻でのログ再生に使う。既定の動作は変わらない。
+
 ## [3.0.0] - 2026-12-21
 
 ### Migration

@@ -1,0 +1,42 @@
+# azaraC WebAssembly版
+
+azaraCをWebAssemblyへコンパイルし、ブラウザやNode.jsで災危通報を復号します。
+復号はすべて端末内で完結します。
+
+npmには公開していません。APIは予告なく変わることがあります。
+
+## ビルド
+
+```bash
+pip install -r wasm/requirements.txt   # Zig（clang + libc++）
+wasm/build.sh                          # wasm/dist/azarac.wasm（日本語ラベル）
+wasm/build.sh -DAZARAC_LANG_EN=1       # 日英併記
+```
+
+追加の引数はコンパイラへ渡ります。使えるマクロは[APIリファレンス](../docs/api-reference.md#コンパイル時設定)を参照してください。
+
+## 使い方
+
+```js
+import { createDecoder } from "./azarac.mjs";
+
+const decoder = await createDecoder(fetch("./dist/azarac.wasm"));
+for (const message of decoder.feed(bytes, Date.now())) {
+  if (message.is_test) continue;   // 訓練・試験
+  console.log(message.disaster_category_label, message.data);
+}
+```
+
+- `feed(data, unixMs)` はUBXまたはNMEAのデータを受け取り、新しく成立した電文を配列で返します。電文の途中で区切って渡せます。
+- `unixMs` は受信時刻です。記録したログを再生するときは、記録時の時刻を渡してください。重複排除の期限と、年の無い発表時刻の解決に使います。
+- 複数の受信機のデータを1つの `Decoder` に混ぜるときは、電文の境界で区切ってください。
+- 戻り値の形は[JSON出力仕様](../docs/json-formats.md)と同じです。
+
+## テスト
+
+```bash
+wasm/build.sh
+node --test wasm/test/wasm.test.mjs
+```
+
+同じ入力と時計を与えたネイティブ版と、出力を突き合わせます。g++とNode.js 22以降が必要です。
