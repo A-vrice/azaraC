@@ -1,4 +1,3 @@
-#!/usr/bin/env python3
 """.l1s アーカイブ読み取りの回帰テスト（標準ライブラリのみ、azarashi 不要）。"""
 
 import json

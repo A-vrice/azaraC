@@ -75,6 +75,18 @@ def parse_data_txt(filepath: str) -> list[dict]:
     return results
 
 
+def download_l1s_archive(url: str, filepath: str) -> None:
+    """途中で切れたファイルを残さないよう、全体を受信し形式を確かめてから保存する。"""
+    with urllib.request.urlopen(url, timeout=120) as response:
+        data = response.read()  # Content-Length に満たなければ http.client.IncompleteRead
+    for _ in iter_l1s_records(data):
+        pass
+    partial = filepath + ".part"
+    with open(partial, "wb") as f:
+        f.write(data)
+    os.replace(partial, filepath)
+
+
 def parse_l1s_archive(filepath: str) -> list[dict]:
     """QZSSのL1SアーカイブバイナリファイルをパースしてNMEAセンテンスを抽出"""
     if not os.path.exists(filepath):
@@ -83,9 +95,9 @@ def parse_l1s_archive(filepath: str) -> list[dict]:
         url = f"https://sys.qzss.go.jp/dod/api/get/l1s?id={file_id}"
         print(f"Downloading L1S archive {file_id} from QZSS API...")
         try:
-            urllib.request.urlretrieve(url, filepath)
+            download_l1s_archive(url, filepath)
             print(f"Saved to {filepath}")
-        except Exception as e:  # noqa: BLE001 — urlretrieve が多様な例外
+        except Exception as e:  # noqa: BLE001 — 通信・形式の多様な例外
             print(f"ERROR: Failed to download L1S archive: {e}", file=sys.stderr)
             sys.exit(1)
 
@@ -467,6 +479,9 @@ def main():
     print(f"Testing {len(cases)} messages from realdata/ ...")
 
     nmeas = [c['nmea'] for c in cases]
+    if not nmeas:
+        print("ERROR: no messages to compare", file=sys.stderr)
+        sys.exit(1)
     # この比較は入力ごとに1件の出力を必要とするためParser処理を迂回する
     azarac_results = decode_with_azarac(nmeas, raw=True)
     if len(azarac_results) != len(cases):
