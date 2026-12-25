@@ -23,9 +23,18 @@ import { createDecoder } from "./azarac.mjs";
 const decoder = await createDecoder(fetch(new URL("./dist/azarac.wasm", import.meta.url)));
 const received = "$QZQSM,58,9AAF899C80000324000039000548C5E2C000000003DFF8001C000012FE4B0FC*7F\r\n"; // Uint8Arrayも可
 for (const message of decoder.feed(received, Date.now())) {
-  // 訓練・試験は、本物の警報と区別して扱うこと。
-  console.log(message.is_test ? "訓練" : "通常", message.disaster_category_label, message.data);
+  // is_testは true（訓練・試験）/ false（通常）/ null（判定できない）。nullを本物の警報として扱わないこと。
+  const kind = message.is_test === null ? "判定不能" : message.is_test ? "訓練" : "通常";
+  console.log(kind, message.disaster_category_label, message.data);
 }
+```
+
+Node.jsの `fetch` はローカルファイルを読めないため、バイト列を渡します。
+
+```js
+import { readFile } from "node:fs/promises";
+
+const decoder = await createDecoder(readFile(new URL("./dist/azarac.wasm", import.meta.url)));
 ```
 
 - `feed(data, unixMs)` はUBXまたはNMEAのデータを受け取り、新しく成立した電文を配列で返します。電文の途中で区切って渡せます。
