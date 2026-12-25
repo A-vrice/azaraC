@@ -1,0 +1,69 @@
+// azarac.wasm の JavaScript ラッパー。ブラウザと Node.js の両方で動く。
+// 例: const decoder = await createDecoder(fetch(new URL("./dist/azarac.wasm", import.meta.url)));
+
+/**
+ * @param source `.wasm` の `Response`（Promise 可）、バイト列、またはコンパイル済みの `WebAssembly.Module`
+ */
+export async function createDecoder(source) {
+  const input = await source;
+  let module = input;
+  if (!(input instanceof WebAssembly.Module)) {
+    const isResponse = typeof Response !== "undefined" && input instanceof Response;
+    if (isResponse && !input.ok) throw new Error(`failed to load azarac.wasm: HTTP ${input.status}`);
+    // compileStreaming は Content-Type が application/wasm でないサーバーで失敗するため使わない。
+    module = await WebAssembly.compile(isResponse ? await input.arrayBuffer() : input);
+  }
+  return new Decoder(await WebAssembly.instantiate(module, {}));
+}
+
+class Decoder {
+  #wasm;
+  #input;
+  #outputPtr;
+  #text = new TextDecoder("utf-8", { fatal: true });
+
+  constructor(instance) {
+    this.#wasm = instance.exports;
+    this.#wasm._initialize();
+    // メモリは伸長しない（ヒープを使わない）ので、ビューは作り直さなくてよい。
+    this.#input = new Uint8Array(this.#wasm.memory.buffer, this.#wasm.azarac_input(), this.#wasm.azarac_input_capacity());
+    this.#outputPtr = this.#wasm.azarac_output();
+  }
+
+  /**
+   * 受信データ（UBX / NMEA）を渡し、成立した新規の電文を受信順に返す。電文の途中で区切って渡してよい。
+   * 複数の受信機のデータを 1 つの Decoder に混ぜるときは、電文の境界で区切ること。
+   * @param data バイト列、または NMEA の文字列
+   * @param unixMs 受信時刻（UNIX ミリ秒）。重複排除の期限と、年の無い発表時刻の解決に使う
+   */
+  feed(data, unixMs = Date.now()) {
+    if (!Number.isFinite(unixMs) || unixMs < 0 || unixMs >= 2 ** 32 * 1000) {
+      throw new RangeError(`invalid unixMs: ${unixMs}`);
+    }
+    const bytes = typeof data === "string" ? new TextEncoder().encode(data) : data;
+    if (!(bytes instanceof Uint8Array)) throw new TypeError("data must be a Uint8Array or a string");
+
+    this.#wasm.azarac_set_clock(unixMs);
+    const reportUnix = Math.floor(unixMs / 1000);
+    const messages = [];
+    for (let start = 0; start < bytes.length; start += this.#input.length) {
+      const chunk = bytes.subarray(start, start + this.#input.length);
+      this.#input.set(chunk);
+      for (let used = 0; used < chunk.length;) {
+        used += this.#wasm.azarac_feed(used, chunk.length - used, reportUnix);
+        const length = this.#wasm.azarac_take_json();
+        if (length < 0) throw new Error("azaraC output buffer is too small");
+        if (length > 0) {
+          const json = new Uint8Array(this.#wasm.memory.buffer, this.#outputPtr, length);
+          messages.push(JSON.parse(this.#text.decode(json)));
+        }
+      }
+    }
+    return messages;
+  }
+
+  /** 受信途中のデータと、重複排除・南海トラフ集約の履歴を破棄する。 */
+  reset() {
+    this.#wasm.azarac_reset();
+  }
+}

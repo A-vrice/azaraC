@@ -633,6 +633,7 @@ setFrameBits(bits, 226, 24, crc);   // 226..249 bit に CRC を置く
 | `AZARAC_DEDUP_WAYS` | 8 | 表の連想度（1セットあたりのエントリ数）。大きいほどハッシュ衝突に強い |
 | `AZARAC_DEDUP_WINDOW_MS` | 86400000 | 情報有効時間（ms）のフォールバック。カテゴリ別の配信終了条件（MT=43）とMT=44のA8由来の窓に無いカテゴリだけが使う |
 | `AZARAC_ENABLE_DEDUP` | 1 | 0で重複排除を無効化。`DedupFilter` が状態を持たず常に「新規」を返し、`Parser` から `AZARAC_DEDUP_SLOTS × 8 B`（既定4 KB / AVR 512 B）が消える。同一情報の再放送もすべて受け取りたいロガー・冗長系・検証機向け。ただし南海トラフのページビットマップによる同一ページの抑制は残り、完成済み集合は保持中は再出力されない（完成から60秒超で失効し、全ページ再受信で改めて出力される） |
+| `AZARAC_EXTERNAL_CLOCK` | 0 | 1で受信時刻（ms）の取得元を、利用側が定義する `extern "C" uint64_t azarac_now_ms(void)` に切り替える。WebAssembly版と、記録時刻でのログ再生向け |
 
 ### 言語選択
 

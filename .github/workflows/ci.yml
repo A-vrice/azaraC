@@ -124,6 +124,29 @@ jobs:
             CXXFLAGS_EXTRA="-fsanitize=address,undefined -fno-omit-frame-pointer -fno-sanitize-recover=all" \
             LDFLAGS="-fsanitize=address,undefined"
 
+  wasm:
+    name: WebAssembly (native diff)
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+
+      - name: Install Zig
+        run: pip install -r wasm/requirements.txt
+
+      - name: Build
+        run: wasm/build.sh
+
+      - name: Compare with the native build
+        run: node --test wasm/test/wasm.test.mjs
+
+      - name: Build and compare (JA + EN labels)
+        run: |
+          wasm/build.sh -DAZARAC_LANG_EN=1
+          AZARAC_FLAGS=-DAZARAC_LANG_EN=1 node --test wasm/test/wasm.test.mjs
+
   # azarashi由来。バージョン間で互換性の内部表現があるためこちらで補正
   fixture-drift:
     name: Generated fixture drift
@@ -562,6 +585,7 @@ jobs:
       - version-sync
       - host-test
       - sanitizer
+      - wasm
       - fixture-drift
       - fuzz-test
       - fuzz-sanitize
@@ -615,6 +639,7 @@ jobs:
           echo "| version-sync | ${{ needs.version-sync.result }} |" >> comment.md
           echo "| host-test | ${{ needs.host-test.result }} |" >> comment.md
           echo "| sanitizer | ${{ needs.sanitizer.result }} |" >> comment.md
+          echo "| wasm | ${{ needs.wasm.result }} |" >> comment.md
           echo "| fixture-drift | ${{ needs.fixture-drift.result }} |" >> comment.md
           echo "| fuzz-test | ${{ needs.fuzz-test.result }} |" >> comment.md
           echo "| fuzz-sanitize | ${{ needs.fuzz-sanitize.result }} |" >> comment.md
@@ -693,6 +718,7 @@ jobs:
             "${{ needs.version-sync.result }}" \
             "${{ needs.host-test.result }}" \
             "${{ needs.sanitizer.result }}" \
+            "${{ needs.wasm.result }}" \
             "${{ needs.fixture-drift.result }}" \
             "${{ needs.fuzz-test.result }}" \
             "${{ needs.fuzz-sanitize.result }}" \
