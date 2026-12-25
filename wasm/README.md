@@ -20,10 +20,11 @@ wasm/build.sh -DAZARAC_LANG_EN=1       # 日英併記
 ```js
 import { createDecoder } from "./azarac.mjs";
 
-const decoder = await createDecoder(fetch("./dist/azarac.wasm"));
-for (const message of decoder.feed(bytes, Date.now())) {
-  if (message.is_test) continue;   // 訓練・試験
-  console.log(message.disaster_category_label, message.data);
+const decoder = await createDecoder(fetch(new URL("./dist/azarac.wasm", import.meta.url)));
+const received = "$QZQSM,58,9AAF899C80000324000039000548C5E2C000000003DFF8001C000012FE4B0FC*7F\r\n"; // Uint8Arrayも可
+for (const message of decoder.feed(received, Date.now())) {
+  // 訓練・試験は、本物の警報と区別して扱うこと。
+  console.log(message.is_test ? "訓練" : "通常", message.disaster_category_label, message.data);
 }
 ```
 

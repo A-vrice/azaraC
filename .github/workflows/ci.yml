@@ -585,6 +585,7 @@ jobs:
       - version-sync
       - host-test
       - sanitizer
+      - wasm
       - fixture-drift
       - fuzz-test
       - fuzz-sanitize
@@ -638,6 +639,7 @@ jobs:
           echo "| version-sync | ${{ needs.version-sync.result }} |" >> comment.md
           echo "| host-test | ${{ needs.host-test.result }} |" >> comment.md
           echo "| sanitizer | ${{ needs.sanitizer.result }} |" >> comment.md
+          echo "| wasm | ${{ needs.wasm.result }} |" >> comment.md
           echo "| fixture-drift | ${{ needs.fixture-drift.result }} |" >> comment.md
           echo "| fuzz-test | ${{ needs.fuzz-test.result }} |" >> comment.md
           echo "| fuzz-sanitize | ${{ needs.fuzz-sanitize.result }} |" >> comment.md
@@ -716,6 +718,7 @@ jobs:
             "${{ needs.version-sync.result }}" \
             "${{ needs.host-test.result }}" \
             "${{ needs.sanitizer.result }}" \
+            "${{ needs.wasm.result }}" \
             "${{ needs.fixture-drift.result }}" \
             "${{ needs.fuzz-test.result }}" \
             "${{ needs.fuzz-sanitize.result }}" \
