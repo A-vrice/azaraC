@@ -34,6 +34,7 @@ from _common import (  # type: ignore[import-not-found]
     REALDATA,
     make_qzqsm,
 )
+from l1s_archive import iter_l1s_records  # type: ignore[import-not-found]
 
 
 def parse_history(filepath: str) -> list[dict]:
@@ -88,26 +89,18 @@ def parse_l1s_archive(filepath: str) -> list[dict]:
             print(f"ERROR: Failed to download L1S archive: {e}", file=sys.stderr)
             sys.exit(1)
 
-    results = []
     with open(filepath, "rb") as f:
-        while True:
-            record = f.read(38)
-            if len(record) < 38:
-                break
+        data = f.read()
 
-            prn = record[0]
-            l1s_msg = record[5:37]  # 32 bytes (256 bits)
-            mt = l1s_msg[1] >> 2    # Message Type (6 bits)
-
-            # デコード対象は DCR (MT43) および DCX (MT44) のみ
-            if mt not in (43, 44):
-                continue
-
-            svid = prn - 128 if prn >= 128 else prn
-            # 63文字の16進数（252ビット）のペイロードを作成
-            hex_payload = l1s_msg.hex()[:-1].upper()
-            nmea = make_qzqsm(svid, hex_payload)
-            results.append({'nmea': nmea, 'source': 'l1s'})
+    results = []
+    for record in iter_l1s_records(data):
+        # デコード対象は DCR (MT43) および DCX (MT44) のみ
+        if record.message_type not in (43, 44):
+            continue
+        svid = record.prn - 128 if record.prn >= 128 else record.prn
+        # 63文字の16進数（252ビット）のペイロードを作成
+        hex_payload = record.message.hex()[:-1].upper()
+        results.append({'nmea': make_qzqsm(svid, hex_payload), 'source': 'l1s'})
     return results
 
 
