@@ -39,7 +39,7 @@
 // チップ名で自動有効にはならない: すべての AVR 品は Uno と同じ SEISMIC/TSUNAMI 既定から始まり、-DAZARAC_AVR_LARGE_FLASH=1（この preset が想定する名前）か -DAZARAC_ENABLE_DCX_CAMF=1 でユーザーが有効化する。
 // ライブラリは別の翻訳単位なので、スケッチに置いた #define は届かない。
 // 64 KiB を超える表は internal/FlashString.h の far Flash アドレッシングも必要で、FLASHEND > 0xFFFF の品は自動的にそれを選ぶ。
-// 残りカテゴリは大型品でも既定 off（全部同時で約 242 KiB）。同じ要領で -DAZARAC_ENABLE_EEW=1 等で有効化する。
+// 残りカテゴリは大型品でも既定 off（全部同時だとライブラリだけで約 250 KB。Arduino Mega の書込み上限 253,952 B には実スケッチが入らない）。同じ要領で -DAZARAC_ENABLE_EEW=1 等で有効化する。
 #if !defined(AZARAC_AVR_LARGE_FLASH)
 #define AZARAC_AVR_LARGE_FLASH 0
 #endif
@@ -246,7 +246,7 @@
 
 // PROGMEM 抽象化: AVR では const データを Flash に置く（デスクトップでは何もしない）。
 // 使い方: const char s[] AZARAC_PROGMEM = "...";
-// AZARAC_PGM_READ_* / AZARAC_STRCPY_P は 16 bit の progmem ポインタで Flash を指すため、先頭 64 KiB にしか届かない。
+// AZARAC_PGM_READ_* は 16 bit の progmem ポインタで Flash を指すため、先頭 64 KiB にしか届かない。
 // それ以上の Flash の品（ATmega2560 等）の定義表は avr-libc の far API を使う（pgm_get_far_address + pgm_read_*_far / memcpy_PF。FLASHEND > 0xFFFF で internal/FlashString.h が選択）。
 #ifdef __AVR__
 #include <avr/pgmspace.h>
@@ -276,18 +276,12 @@
 // コアの代役 PROGMEM と azaraC の near Flash 表が 0xFFFF 未満に留まること。
 #define AZARAC_PROGMEM_NEAR PROGMEM
 #define AZARAC_PGM_READ_BYTE(addr)    pgm_read_byte(addr)
-#define AZARAC_PGM_READ_WORD(addr)    pgm_read_word(addr)
 #define AZARAC_PGM_READ_DWORD(addr)   pgm_read_dword(addr)
-#define AZARAC_PGM_READ_PTR(addr)     pgm_read_ptr(addr)
-#define AZARAC_STRCPY_P(dst, src)     strcpy_P(dst, src)
 #define AZARAC_STRNCMP_P(a, b, n)     strncmp_P(a, PSTR(b), n)
 #else
 #define AZARAC_PROGMEM
 #define AZARAC_PROGMEM_NEAR
 #define AZARAC_PGM_READ_BYTE(addr)    (*(addr))
-#define AZARAC_PGM_READ_WORD(addr)    (*(addr))
 #define AZARAC_PGM_READ_DWORD(addr)   (*(addr))
-#define AZARAC_PGM_READ_PTR(addr)     (*(addr))
-#define AZARAC_STRCPY_P(dst, src)     strcpy(dst, src)
 #define AZARAC_STRNCMP_P(a, b, n)     strncmp(a, b, n)
 #endif

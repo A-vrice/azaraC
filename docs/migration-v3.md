@@ -1,4 +1,4 @@
-# azaraC v2 から v3 への移行
+# azaraC v2 から v3 への移行ガイド
 
 ## v2.1.0 から v3.0.0 への変更
 
@@ -8,7 +8,7 @@
 
 ### 南海トラフの集約進捗
 
-`Parser::getNankaiBuffer()` は削除されました。集約の進捗を見るには、受信した電文の値から公開キーを作り、`getNankaiProgress()` を呼びます。
+`Parser::getNankaiBuffer()` は削除されました。集約の進捗を見るには、受信した電文の値から公開キーを作り、`getNankaiProgress()` を呼び出してください。
 
 ```cpp
 #if AZARAC_ENABLE_NANKAI
@@ -22,42 +22,42 @@ if (parser.getNankaiProgress(key, progress)) {
 ```
 
 キーには正規化前の報告時刻と、発表・取消および実警報・訓練を区別するための `information_type`、`report_classification` を指定します。
-未完成ページは `feed()` が出力しないため、受信途中のキーは通常の `Parser` 出力からは作れません。
-進捗を追う側が送信予定の事象を既知として持つか、独自にフレームを復号してキーを作る用途です。
-取得するのは進捗のコピーで、キーが無ければ `false` を返して出力を変更しません。
+未完成のページは `feed()` が出力しないため、受信途中のキーは通常の `Parser` 出力からは作れません。
+そのため進捗を管理するときは送信予定の事象を既知として持つか、独自にフレームを復号してキーを作ってください。
+取得されるのは進捗のコピーで、キーが無ければ `false` が返されます。
 完成した本文は、`feed()` が返した `Message` の `getMt43()->getNankai()` で参照します。v3 では本文長が 0 で完了した場合も `is_aggregated` が `true`（`aggregated_len == 0`、`aggregated_text_ptr == nullptr`）になるため、本文の有無は `aggregated_len > 0` で判定してください。
-本文ポインタの寿命については [API リファレンス](api-reference.md#nankaidata南海トラフ地震)を参照してください。
+なお本文ポインタのライフタイムについては [API リファレンス](api-reference.md#nankaidata南海トラフ地震)を参照してください。
 
 ### 無効にしたカテゴリの公開型・アクセサ
 
 `AZARAC_ENABLE_EEW=0` など、MT=43 のカテゴリを無効にすると、対応するペイロード型とアクセサ（例: `azaraC::EewData`、`Mt43Data::getEew()`）は存在しなくなります。複数の構成で使うコードでは、呼び出しだけでなく型の参照も `#if AZARAC_ENABLE_EEW` などで囲んでください。南海トラフを無効にすると `NankaiEventKey`、`NankaiProgress`、`getNankaiProgress()` も除外されます。
 
-`AZARAC_ENABLE_DCX_CAMF=0` は例外で、`Mt44Data` と `getMt44()` は残り、`getMt44()` は常に `nullptr` を返します。
+一方 `AZARAC_ENABLE_DCX_CAMF=0` のときは`Mt44Data` と `getMt44()` のみ残り、`getMt44()` は常に `nullptr` を返します。
 
 ### MT=44 の楕円方位角
 
-`DecodedEllipseCore::azimuth_decideg` は `azimuth_microdeg` に改名されました。格納値も従来の 10 倍の microdegrees（×1,000,000）になり、45 度は `4500000` ではなく `45000000` です。JSON の `azimuth_deg` 出力は変わりません。
+`DecodedEllipseCore::azimuth_decideg` は `azimuth_microdeg` にリネームされました。格納される値も従来の 10 倍の microdegrees（×1,000,000）になり、45 度は `4500000` ではなく `45000000` となります。JSON の `azimuth_deg` 出力に変更はありません。
 
 ### JSON スキーマ
 
-`toJson()` の出力はMT=43とMT=44の両方で `schema_version: 3` になります。厳密に検証する読み手は、従来の出力を版2、新しい出力を版3として区別してください。主な変更点は次のとおりです。全体の構造は [JSON出力仕様](json-formats.md) を参照してください。
+`toJson()` の出力はMT=43とMT=44の両方で `schema_version: 3` になります。厳密に検証するパーサは、従来の出力をv2、新しい出力をv3として区別してください。なお同じバージョンでもキーが追加されることがあるため、未知のキーは無視してください。主な変更点は次のとおりです。スキーマの詳細については [JSON出力仕様](json-formats.md) を参照してください。
 
 - 津波の `data` に `notifications` 配列を追加しました。通知がない場合も空配列を出力します。
-- ルート直下に `is_test` を追加しました。MT=43は `report_classification` が `7` なら `true`、`1..3` なら `false`、未知値や予約値は `null` です。MT=44は `dcx_type` が `"NULL"` なら `null`、`a1` が `0` なら `true`、`1..3` なら `false`、未知値は `null` です。`invalid_mt43` / `invalid_mt44` / `unsupported_msg_type` では省略します。
-- `unsupported_category` の `note` を `data` 内からルート直下へ移動しました。出力は `"data":{},"note":"unsupported_category"` です。下流のパーサは `msg_type` より先に `"note" in msg` を確認してエラー枝を分離してください。
-- `crc24` は下位24bitのみを6桁の大文字16進数で出力する契約に明確化しました。上位8bitは切り捨てます。
-- 津波と北西太平洋津波の `height_lower` / `height_upper` を `height_lower_m` / `height_upper_m` に改名し、`arrival_status` を常時出力に変更しました。到着時刻を正常に解決できたときは `arrival_status: null` が出力されます。
-- 震源と台風の `lat_deg` / `lon_deg` を `lat_d` / `lon_d` に改名しました。MT=44の楕円が持つ `lat_deg` / `lon_deg` は変更していません。
-- 南海トラフの `truncated` とMT=44の `additional_area.head_to_area` を数値ではなくJSONのbool型に変更しました。南海トラフの集約時は本文長が0でも `text_hex[]` へフォールバックせず `text_utf8: ""` を出力します。
-- MT=44の `a1_msg_type` を生値の `a1` と文字列の `a1_msg_type_label` に分離し、重複していた `target_area_code` を削除しました。
-- `jalert_target.prefectures[].position` を `code` に改名し、拡張部の `ex_vn` は種別を問わず `data.ex_vn` 直下へ統一しました。
-- MT=44の `NullMessage` では `a1` が `0`、`a1_msg_type_label` が `"Test"` のまま出力されます。実警報の判定では `a1 == 0` 単独で試験扱いせず、`!note && dcx_type !== "NULL" && is_test === false` を前提に `a1 in {1, 2}` を発報、`a1 == 3` を解除報として扱ってください。
+- ルート直下に `is_test` を追加しました。MT=43で `report_classification` が `7` なら `true`、`1..3` なら `false`、未知/予約済みの値では `null` が出力されます。MT=44では `dcx_type` が `"NULL"` なら `null`、`a1` が `0` なら `true`、`1..3` なら `false`、未知の値では `null` です。`invalid_mt43` / `invalid_mt44` / `unsupported_msg_type` のときはフィールドが省略されます。
+- `unsupported_category` の `note` を `data` 内からルート直下へ移動しました。構造は `"data":{},"note":"unsupported_category"` となります。パーサは `msg_type` より先に `"note" in msg` を参照してエラーの有無を確認をしてください。
+- `crc24` は下位24bitのみを6桁の大文字16進数で出力する挙動に変更しました。上位8bitは切り捨てられます。
+- 津波と北西太平洋津波の `height_lower` / `height_upper` が `height_lower_m` / `height_upper_m` にリネームされ、`arrival_status` は常時出力されるようになります。到達時刻が解決できたときは `arrival_status: null` が出力されます。
+- 震源と台風の `lat_deg` / `lon_deg` を `lat_d` / `lon_d` にリネームしました。MT=44の楕円が持つ `lat_deg` / `lon_deg` は変更していません。
+- 南海トラフの `truncated` とMT=44の `additional_area.head_to_area` をJSONのbool型に変更しました。南海トラフの集約時は本文長が0でも `text_utf8: ""` を出力します。
+- MT=44の `a1_msg_type` を生値の `a1` とラベル `a1_msg_type_label` に分離し、重複していた `target_area_code` を削除しました。
+- `jalert_target.prefectures[].position` を `code` にリネームし、拡張部の `ex_vn` は種類によらず `data.ex_vn` 直下に出力されます。
+- MT=44の `NullMessage` では `a1` が `0`、`a1_msg_type_label` が `"Test"` のまま出力されます。実警報の判定では `a1 == 0` 単独での試験扱いはせず、`!note && dcx_type !== "NULL" && is_test === false` を前提に `a1 in {1, 2}` なら発報、`a1 == 3` で解除報として扱ってください。
 
-### 非 AVR の Parser RAM
+### 非AVRマイコンでのRAM使用量
 
-非 AVR で南海トラフを有効にしたときの `AZARAC_NANKAI_BUFFERS` の既定値は 1 から 2 になり、実警報と訓練・試験を並行して集約できます。既定構成の `Parser` は約 5.4 KB からホスト実測 6,616 B（x86_64 -O2）になります。実際の RAM 使用量は対象ボード、コンパイラ、ビルド設定によって異なるため、更新後に再計測してください。RAM を優先する場合は、全翻訳単位に `-DAZARAC_NANKAI_BUFFERS=1` を指定して同時集約数を 1 に戻せます。AVR プリセットは 1 のままで、南海トラフ自体は既定で無効です。
+非 AVR で南海トラフを有効にしたときの `AZARAC_NANKAI_BUFFERS` の既定値は 1 から 2 になり、実警報と訓練・試験を並行して集約できます。既定構成の `Parser` は約 5.4 KB からホスト実測 6,616 B（x86_64 -O2）になります。実際の RAM 使用量は対象ボード、コンパイラ、ビルド設定によって異なるため、更新後に該当環境での再計測を推奨します。RAM消費を抑えたい場合は、全翻訳単位に `-DAZARAC_NANKAI_BUFFERS=1` を指定することで同時集約数を 1 に戻せます。AVR プリセットは 1 のままで、南海トラフ自体は既定で無効です。
 
-## v2.0.x 以前からの移行時にあわせて確認する項目
+## v2.0.x 以前からの移行時にあわせて確認すべき項目
 
 以下の変更は v2.1.0（`main`）時点で既に導入済みです。v2.0.x 以前から直接 v3.0.0 へ移行する場合は、あわせて確認してください。
 

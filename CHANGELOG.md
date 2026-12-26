@@ -5,6 +5,25 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [Unreleased]
+
+### Added
+
+- **緊急地震速報の仮定震源フラグ**: `EewData::isAssumedHypocenter()` と、JSONの `data.assumed_hypocenter`（Bool、常に出力）を追加した。深さが10kmかつM1.0のときは過程震源として扱う必要があるが、実際の値と区別できなかったため。キーの追加以外の変更はないため `schema_version` は3のままとし、この運用を `docs/json-formats.md` に明記した。
+
+### Fixed
+
+- **台風の4〜5日先予報の `reference_time` が約1か月前になる**: これまで基準日時から3日以上未来の日付を前月とみなしていたが、台風に限り7日に広げた（経過時間 `Du` の仕様上の最大は127時間）。
+- **NMEAの余分なバイトの検査がNULで破損する**: チェックサムが合致している場合、63 / 64桁のhexの後にNULと任意のバイトが含まれた電文を受理していた。制御文字（0x00~0x19）が含まれる電文は破棄される。
+- **`AZARAC_DEDUP_SLOTS` / `AZARAC_DEDUP_WAYS` の過大な値を拒否する**: 16 bitへ切り詰められて0セットの表ができる構成がコンパイルを通っていた。
+- **全MT=43カテゴリ無効時の `-Wunused-parameter` 警告**を解消した。
+- **ホスト用 `Print` shimの `print(const void*)` を削除扱いにした**: 終端の無いバイト列をC文字列として読み、範囲外を読み得た。実機のArduinoコアには影響しない。
+- **文書の修正**: `rtos_freertos` のスタックサイズの単位（バイト）、AVR全カテゴリ有効時のFlash量、`SECURITY.md` のprovenanceの説明を実態に合わせた。
+
+### Removed
+
+- 使われていない内部マクロ `AZARAC_PGM_READ_WORD` / `AZARAC_PGM_READ_PTR` / `AZARAC_STRCPY_P`。
+
 ## [3.0.0] - 2026-12-21
 
 ### Migration

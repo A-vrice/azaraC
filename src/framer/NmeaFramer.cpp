@@ -30,8 +30,8 @@ bool NmeaFramer::feed(uint8_t b, Frame& out) {
         if (c == '*') {
             _buf[_pos] = '\0';
             _st = St::CSUM1;
-        } else if (c == '\r' || c == '\n') {
-            reset();
+        } else if (b < 0x20u) {
+            reset();  // CR/LF のほか制御文字全般。NUL を溜めると parse() がそこを終端とみなし、後ろの余分なバイトを見逃す
         } else {
             if (_pos < sizeof(_buf) - 1) {
                 _xsum ^= b;

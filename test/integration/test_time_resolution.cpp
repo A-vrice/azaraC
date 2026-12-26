@@ -677,7 +677,7 @@ TEST_CASE("Time: MDHM diff == ±6 vs ±7 year wrap-around") {
     CHECK(TestDecoder::testResolveTime(1, 1, 0, 0, base8).unix_time == daysFromCivil(2025, 1, 1) * 86400u);
 }
 
-TEST_CASE("Time: DHM year wrap-around, MARGIN_SEC boundary, and 13-month lookback") {
+TEST_CASE("Time: DHM year wrap-around, default margin boundary, and 13-month lookback") {
     // Dec 31 23:00 + Jan 1 01:00 → 翌年 1 月 (cm >= 13)
     const uint32_t dec31 = daysFromCivil(2024, 12, 31) * 86400u + 23u * 3600u;
     TimeFields jan1 = TestDecoder::testResolveTime(0, 1, 1, 0, dec31);
@@ -690,7 +690,7 @@ TEST_CASE("Time: DHM year wrap-around, MARGIN_SEC boundary, and 13-month lookbac
     CHECK(dec31_ev.month == 12);
     CHECK(dec31_ev.unix_time == daysFromCivil(2024, 12, 31) * 86400u + 23u * 3600u);
 
-    // MARGIN_SEC = 3 日ちょうど: 2024-06-10 12:30 基準で 6/13 12:30 はマージン内 (6月)、6/13 12:31 は超過で前月 (5月)
+    // 既定の余裕 3 日ちょうど: 2024-06-10 12:30 基準で 6/13 12:30 はマージン内 (6月)、6/13 12:31 は超過で前月 (5月)
     const uint32_t june10 = daysFromCivil(2024, 6, 10) * 86400u + 12u * 3600u + 30u * 60u;
     TimeFields within = TestDecoder::testResolveTime(0, 13, 12, 30, june10);
     CHECK(within.month == 6);
@@ -737,3 +737,61 @@ TEST_CASE("Time: resolveArrivalTime 23:59 valid and 2000-01-01 base_unix boundar
     CHECK(notes[1] == 202);
     CHECK(notes[2] == 303);
 }
+
+#if (AZARAC_ENABLE_TYPHOON)
+TEST_CASE("Time: typhoon forecast 4 days ahead stays in the future (live broadcast)") {
+    // 2024-08-07 21:45 UTC 発表、台風 5 号の 93 時間後予報。生値は 11 日 18:00。
+    Message m{};
+    REQUIRE(decodeNmea("$QZQSM,58,C6ADE41EB68002E40300BA14009F70124000F64BA300000000000011A7E9830*0C", m,
+                       daysFromCivil(2024, 8, 7) * 86400u + 21u * 3600u + 45u * 60u));
+    const Mt43Data* d = m.getMt43();
+    REQUIRE(d != nullptr);
+    const TyphoonData* t = d->getTyphoon();
+    REQUIRE(t != nullptr);
+    CHECK(t->elapsed == 93);
+    CHECK(t->reference_time.month == 8);
+    CHECK(t->reference_time.day == 11);
+    CHECK(t->reference_time.hour == 18);
+    CHECK(t->reference_time.unix_time == daysFromCivil(2024, 8, 11) * 86400u + 18u * 3600u);
+}
+
+TEST_CASE("Time: typhoon margin is 7 days only for Forecast") {
+    const uint32_t base = daysFromCivil(2024, 6, 10) * 86400u + 12u * 3600u + 30u * 60u;
+    auto decode = [](uint32_t report_unix, uint8_t day, uint8_t hour, uint8_t minute, uint8_t ref_type) {
+        uint8_t bits[32] = {};
+        setBits(bits, 53, 5, day);
+        setBits(bits, 58, 5, hour);
+        setBits(bits, 63, 6, minute);
+        setBits(bits, 69, 3, ref_type);
+        Message m{};
+        m.initPayload<Mt43Data>();
+        TestDecoder::testDecodeTyphoon(bits, m, report_unix);
+        return m.getMt43()->getTyphoon()->reference_time;
+    };
+    // 予報（ref_type == 3: Forecast）のみ 7 日先まで未来として解決
+    CHECK(decode(base, 17, 12, 30, 3).unix_time == base + 7u * 86400u);
+    CHECK(decode(base, 17, 12, 31, 3).unix_time == daysFromCivil(2024, 5, 17) * 86400u + 12u * 3600u + 31u * 60u);
+    // 実況（1: Analysis）・推定（2: Estimate）は 4 日先でも 3 日境界を超えて前月側になる
+    CHECK(decode(base, 14, 12, 30, 1).unix_time == daysFromCivil(2024, 5, 14) * 86400u + 12u * 3600u + 30u * 60u);
+    CHECK(decode(base, 14, 12, 30, 2).unix_time == daysFromCivil(2024, 5, 14) * 86400u + 12u * 3600u + 30u * 60u);
+    // 過去側（実況）
+    CHECK(decode(base, 9, 0, 0, 1).unix_time == daysFromCivil(2024, 6, 9) * 86400u);
+    // 年と月を跨ぐ 5 日先の予報
+    const uint32_t dec30 = daysFromCivil(2024, 12, 30) * 86400u;
+    CHECK(decode(dec30, 4, 0, 0, 3).unix_time == daysFromCivil(2025, 1, 4) * 86400u);
+}
+#endif
+
+#if (AZARAC_ENABLE_EEW)
+TEST_CASE("Time: the 7-day margin does not leak into earthquakes") {
+    // 発表の 4 日先と同じ「日」を持つ発震時刻は、未来ではなく前月に解決する。
+    const uint32_t base = daysFromCivil(2024, 6, 10) * 86400u + 12u * 3600u;
+    uint8_t bits[32] = {};
+    setBits(bits, 80, 5, 14);
+    setBits(bits, 85, 5, 12);
+    Message m{};
+    m.initPayload<Mt43Data>();
+    TestDecoder::testDecodeEEW(bits, m, base);
+    CHECK(m.getMt43()->getEew()->quake_time.unix_time == daysFromCivil(2024, 5, 14) * 86400u + 12u * 3600u);
+}
+#endif

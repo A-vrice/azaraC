@@ -456,8 +456,12 @@ void Decoder::decodeTyphoon(const uint8_t* b, Message& out, uint32_t report_unix
         if (!typh) return;
     }
     
-    typh->reference_time = extractDHM(b, 53, report_unix);
-    typh->ref_type  = getBits(b,  69, 3);
+    typh->ref_type = getBits(b, 69, 3);
+    // 7日先の未来許容は予報（ref_type == 3: Forecast）のみに適用し、
+    // 実況（1: Analysis）・推定（2: Estimate）は既定の3日に留める。
+    const uint32_t future_margin_sec =
+        (typh->ref_type == 3) ? kTyphoonFutureMarginSec : kEventFutureMarginSec;
+    typh->reference_time = extractDHM(b, 53, report_unix, future_margin_sec);
     typh->elapsed   = getBits(b,  80, 7);
     typh->number    = getBits(b,  87, 7);
     typh->scale     = getBits(b,  94, 4);
