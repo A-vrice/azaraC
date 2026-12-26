@@ -4,8 +4,8 @@ azaraCの `JsonSerializer`（C++ / `Print&`）が出力するJSONと、基本的
 両者で対象が異なる（組込み向けの最小表現か、Python側の完全レコードか）ため、優劣ではなく用途に応じた選択になる。
 本ドキュメントはazaraCのスキーマを示し、2ライブラリの差分を整理する。
 
-ルートの `schema_version` は `3`。既存の読み手が壊れる変更（キーの改名・削除、型や意味の変更）のときのみ上げる。
-キーの追加では上げず、`CHANGELOG.md` に記録する。読み手は未知のキーを無視すること。
+なおazaraCの現在の `schema_version` は `3`。既存のjsonパーサが壊れる変更（キーの改名・削除、型や意味の変更）のときのみ更新される。
+互換性のためにパーサは未知のキーを無視すること。
 
 本書の数値は `test/data/*_vectors.json` のNMEA 228通（MT=43 98通 / MT=44 130通）で測る（§2.6）。
 
@@ -211,7 +211,7 @@ azarashiは同コードを `status: "undefined"` として区別する。
 | `max_wind` 0 / `max_gust` 0 | `不明` / `Unknown` | センチネル |
 
 緊急地震速報の `assumed_hypocenter` が `true` のときは仮定震源による発表で、`depth` 10 と `magnitude` 10 は固定値である（IS-QZSS-DCR-017 Table 4.1.2-5）。
-`depth_label` / `magnitude_label` は生コードどおり `10km` / `1.0`（英語のみの構成では `10 km` / `1.0`、日英とも無効なら `null`）のまま出るため、表示や規模による絞り込みの前に必ず `assumed_hypocenter` を確認すること。
+`depth_label` / `magnitude_label` は生コードどおり `10km` / `1.0`（英語のみの構成では `10 km` / `1.0`、日英とも無効なら `null`）のまま出るため、表示や規模による絞り込みの前に**必ず** `assumed_hypocenter` を確認すること。
 
 センチネルは全フィールド共通ではなく、例えば `depth` の0は `0km`、`pressure` の0は `0hPa`、`elapsed` の0は `0時間後` で、それぞれ実値として意味を持つ。
 ただし `number` の0は `typhoon_number` 表（1スタート）に無いため `number_label` は `null` となる。
