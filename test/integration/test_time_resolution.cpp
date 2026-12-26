@@ -755,25 +755,30 @@ TEST_CASE("Time: typhoon forecast 4 days ahead stays in the future (live broadca
     CHECK(t->reference_time.unix_time == daysFromCivil(2024, 8, 11) * 86400u + 18u * 3600u);
 }
 
-TEST_CASE("Time: typhoon margin is exactly 7 days") {
+TEST_CASE("Time: typhoon margin is 7 days only for Forecast") {
     const uint32_t base = daysFromCivil(2024, 6, 10) * 86400u + 12u * 3600u + 30u * 60u;
-    auto decode = [](uint32_t report_unix, uint8_t day, uint8_t hour, uint8_t minute) {
+    auto decode = [](uint32_t report_unix, uint8_t day, uint8_t hour, uint8_t minute, uint8_t ref_type) {
         uint8_t bits[32] = {};
         setBits(bits, 53, 5, day);
         setBits(bits, 58, 5, hour);
         setBits(bits, 63, 6, minute);
+        setBits(bits, 69, 3, ref_type);
         Message m{};
         m.initPayload<Mt43Data>();
         TestDecoder::testDecodeTyphoon(bits, m, report_unix);
         return m.getMt43()->getTyphoon()->reference_time;
     };
-    CHECK(decode(base, 17, 12, 30).unix_time == base + 7u * 86400u);
-    CHECK(decode(base, 17, 12, 31).unix_time == daysFromCivil(2024, 5, 17) * 86400u + 12u * 3600u + 31u * 60u);
+    // 予報（ref_type == 3: Forecast）のみ 7 日先まで未来として解決
+    CHECK(decode(base, 17, 12, 30, 3).unix_time == base + 7u * 86400u);
+    CHECK(decode(base, 17, 12, 31, 3).unix_time == daysFromCivil(2024, 5, 17) * 86400u + 12u * 3600u + 31u * 60u);
+    // 実況（1: Analysis）・推定（2: Estimate）は 4 日先でも 3 日境界を超えて前月側になる
+    CHECK(decode(base, 14, 12, 30, 1).unix_time == daysFromCivil(2024, 5, 14) * 86400u + 12u * 3600u + 30u * 60u);
+    CHECK(decode(base, 14, 12, 30, 2).unix_time == daysFromCivil(2024, 5, 14) * 86400u + 12u * 3600u + 30u * 60u);
     // 過去側（実況）
-    CHECK(decode(base, 9, 0, 0).unix_time == daysFromCivil(2024, 6, 9) * 86400u);
+    CHECK(decode(base, 9, 0, 0, 1).unix_time == daysFromCivil(2024, 6, 9) * 86400u);
     // 年と月を跨ぐ 5 日先の予報
     const uint32_t dec30 = daysFromCivil(2024, 12, 30) * 86400u;
-    CHECK(decode(dec30, 4, 0, 0).unix_time == daysFromCivil(2025, 1, 4) * 86400u);
+    CHECK(decode(dec30, 4, 0, 0, 3).unix_time == daysFromCivil(2025, 1, 4) * 86400u);
 }
 #endif
 

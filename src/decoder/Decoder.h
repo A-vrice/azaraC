@@ -37,8 +37,8 @@ protected:
     // 月を持たない DHM を、基準時刻から何秒先まで未来の事象とみなすか。超えたら直近の過去とする。
     // 既定は発生済みの事象（発震・噴火など）向け。
     static constexpr uint32_t kEventFutureMarginSec = 3u * 86400u;
-    // 台風の reference_time については予報対象の時刻で、発表より数日先になる。
-    // 経過時間 Du は 7 bit（最大 127 時間 = 約 5.3 日）なので、発表の遅れ等を加味しても 7 日で十分だて判断。
+    // 台風の予報（ref_type == 3: Forecast）の reference_time は発表より数日先になる。
+    // 経過時間 Du は 7 bit（最大 127 時間 = 約 5.3 日）なので、発表の遅れ等を加味しても 7 日で十分と判断。
     static constexpr uint32_t kTyphoonFutureMarginSec = 7u * 86400u;
 
     // day(5)+hour(5)+min(6)=16 bit のサブフィールド -> TimeFields report_unix: GPS/SNTP の UNIX 時刻。0 は未解決。
