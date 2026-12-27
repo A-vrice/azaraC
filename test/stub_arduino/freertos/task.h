@@ -31,3 +31,4 @@ inline BaseType_t xTaskCreate(TaskFunction_t,
 }
 
 inline void vTaskDelay(TickType_t) {}
+inline void vTaskDelete(TaskHandle_t) {}

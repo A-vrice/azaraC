@@ -494,13 +494,18 @@ void setup() {
 
     // loop() より先にネットワーク接続を開始しないことで、起動直後から UART を読み続けられる
     // エコータスクを先に生成し、networkTask 開始時点で g_echoTaskStarted を確定させる
-    g_echoTaskStarted =
+    TaskHandle_t echoHandle =
         xTaskCreateStatic(echoTask, "azaraC_echo", kEchoTaskStackSize, nullptr, 1,
-                          g_echoTaskStack, &g_echoTaskBuffer) != nullptr;
+                          g_echoTaskStack, &g_echoTaskBuffer);
+    g_echoTaskStarted = (echoHandle != nullptr);
     if (!g_echoTaskStarted) logLine(F("[serial] echo task creation failed"));
     BaseType_t rc = xTaskCreate(networkTask, "azaraC_net", kNetTaskStackSize, nullptr, 1, nullptr);
     g_netTaskStarted = (rc == pdPASS);
     if (!g_netTaskStarted) {
+        if (echoHandle != nullptr) {
+            vTaskDelete(echoHandle);
+            g_echoTaskStarted = false;
+        }
         setStatusLED(false);
         logLine(F("[net] task creation failed"));
     }
