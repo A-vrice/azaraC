@@ -7,8 +7,11 @@
 export async function createDecoder(source) {
   const input = await source;
   let module = input;
-  if (!(input instanceof WebAssembly.Module)) {
-    const isResponse = typeof Response !== "undefined" && input instanceof Response;
+  const tag = Object.prototype.toString.call(input);
+  if (tag !== "[object WebAssembly.Module]") {
+    const isResponse =
+      tag === "[object Response]" ||
+      (input !== null && typeof input === "object" && typeof input.arrayBuffer === "function" && typeof input.ok === "boolean");
     if (isResponse && !input.ok) throw new Error(`failed to load azarac.wasm: HTTP ${input.status}`);
     // compileStreaming は Content-Type が application/wasm でないサーバーで失敗するため使わない。
     module = await WebAssembly.compile(isResponse ? await input.arrayBuffer() : input);
@@ -41,7 +44,9 @@ class Decoder {
       throw new RangeError(`invalid unixMs: ${unixMs}`);
     }
     const bytes = typeof data === "string" ? new TextEncoder().encode(data) : data;
-    if (!(bytes instanceof Uint8Array)) throw new TypeError("data must be a Uint8Array or a string");
+    if (!(ArrayBuffer.isView(bytes) && Object.prototype.toString.call(bytes) === "[object Uint8Array]")) {
+      throw new TypeError("data must be a Uint8Array or a string");
+    }
 
     this.#wasm.azarac_set_clock(unixMs);
     const reportUnix = Math.floor(unixMs / 1000);

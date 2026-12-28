@@ -5,6 +5,7 @@
 
 #include <cstdint>
 #include <cstdio>
+#include <cstring>
 #include <vector>
 
 static uint64_t g_now_ms = 0;
@@ -14,11 +15,25 @@ int main() {
     static azaraC::Parser parser;
     static azaraC::Message message;
     static char json[1 << 16];
+    auto read_u32_le = [](uint32_t& out) -> bool {
+        uint8_t b[4];
+        if (fread(b, 1, 4, stdin) != 4) return false;
+        out = uint32_t(b[0]) | (uint32_t(b[1]) << 8) | (uint32_t(b[2]) << 16) | (uint32_t(b[3]) << 24);
+        return true;
+    };
+    auto read_f64_le = [](double& out) -> bool {
+        uint8_t b[8];
+        if (fread(b, 1, 8, stdin) != 8) return false;
+        uint64_t bits = 0;
+        for (int i = 0; i < 8; ++i) bits |= uint64_t(b[i]) << (8 * i);
+        std::memcpy(&out, &bits, sizeof(out));
+        return true;
+    };
     double unix_ms = 0;
     uint32_t len = 0;
     std::vector<uint8_t> data;
-    while (fread(&unix_ms, sizeof(unix_ms), 1, stdin) == 1) {
-        if (fread(&len, sizeof(len), 1, stdin) != 1) return 2;
+    while (read_f64_le(unix_ms)) {
+        if (!read_u32_le(len)) return 2;
         data.resize(len);
         if (len && fread(data.data(), 1, len, stdin) != len) return 2;
         g_now_ms = static_cast<uint64_t>(unix_ms);
