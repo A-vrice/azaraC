@@ -36,6 +36,8 @@ void resetQueuesAndSerial() {
     wifiClient = WiFiClient{};
     g_xTaskCreateReturn = pdPASS;
     g_xTaskCreateStaticOk = true;
+    g_vTaskDeleteCalls = 0;
+    g_lastDeletedTask = nullptr;
     g_netTaskStarted = true;
     g_echoTaskStarted = true;
     g_droppedOldest.store(0);
@@ -85,6 +87,8 @@ TEST_CASE("WiFi: setup expands UART RX buffer and initializes queues") {
     CHECK(g_echoFreeQueue->count == kEchoQueueSize);
     CHECK(g_echoQueue->count == 0);
     CHECK(g_netTaskStarted);
+    CHECK(g_vTaskDeleteCalls == 0);
+    CHECK(g_lastDeletedTask == nullptr);
 }
 
 TEST_CASE("WiFi: sendJsonLine distinguishes Ok, RetryableFail, and PartialFail") {
@@ -262,13 +266,21 @@ TEST_CASE("WiFi: after a partial write the next network steps resend the whole r
 
     NetState st;
     networkTaskStep(st); // TCP 接続
+    now = 1000;
     wifiClient.budget = 2;
     wifiClient.failAfterShortWrite = true;
     networkTaskStep(st); // 部分書き込みで失敗
     CHECK(wifiClient.sent == "ab");
+    CHECK_FALSE(wifiClient.connected());
+    CHECK(wifiClient.connections == 1);
 
     wifiClient.budget = SIZE_MAX;
-    now = kReconnectIntervalMs;
+    now = 1000 + kReconnectIntervalMs - 1;
+    networkTaskStep(st); // 再接続間隔未満なので未再接続
+    CHECK_FALSE(wifiClient.connected());
+    CHECK(wifiClient.connections == 1);
+
+    now = 1000 + kReconnectIntervalMs;
     networkTaskStep(st); // 再接続
     CHECK(wifiClient.connections == 2);
     networkTaskStep(st); // 全文を再送
@@ -296,6 +308,8 @@ TEST_CASE("WiFi: setup falls back to the network task when the echo task cannot 
     CHECK_FALSE(g_echoTaskStarted);
     CHECK(g_netTaskStarted);
     CHECK(Serial.str().find("[serial] echo task creation failed") != std::string::npos);
+    CHECK(g_vTaskDeleteCalls == 0);
+    CHECK(g_lastDeletedTask == nullptr);
 }
 
 TEST_CASE("WiFi: echoTaskStep prints one line and returns the slot") {
@@ -306,6 +320,30 @@ TEST_CASE("WiFi: echoTaskStep prints one line and returns the slot") {
     CHECK(Serial.str().find('x') != std::string::npos);
     CHECK(g_echoQueue->count == 1);
     CHECK(g_echoFreeQueue->count == kEchoQueueSize - 1);
+}
+
+TEST_CASE("WiFi: setup deletes echoTask when networkTask creation fails") {
+    resetQueuesAndSerial();
+    g_xTaskCreateReturn = pdFAIL;
+    setup();
+    CHECK_FALSE(g_netTaskStarted);
+    CHECK_FALSE(g_echoTaskStarted);
+    CHECK(g_vTaskDeleteCalls == 1);
+    CHECK(g_lastDeletedTask == &g_echoTaskBuffer);
+    CHECK(Serial.str().find("[net] task creation failed") != std::string::npos);
+}
+
+TEST_CASE("WiFi: setup skips vTaskDelete when both task creations fail") {
+    resetQueuesAndSerial();
+    g_xTaskCreateStaticOk = false;
+    g_xTaskCreateReturn = pdFAIL;
+    setup();
+    CHECK_FALSE(g_echoTaskStarted);
+    CHECK_FALSE(g_netTaskStarted);
+    CHECK(g_vTaskDeleteCalls == 0);
+    CHECK(g_lastDeletedTask == nullptr);
+    CHECK(Serial.str().find("[serial] echo task creation failed") != std::string::npos);
+    CHECK(Serial.str().find("[net] task creation failed") != std::string::npos);
 }
 
 #if AZARAC_ENABLE_SEISMIC
@@ -327,6 +365,9 @@ TEST_CASE("WiFi: xTaskCreate failure falls back to synchronous echo without touc
     g_xTaskCreateReturn = pdFAIL;
     setup();
     CHECK_FALSE(g_netTaskStarted);
+    CHECK_FALSE(g_echoTaskStarted);
+    CHECK(g_vTaskDeleteCalls == 1);
+    CHECK(g_lastDeletedTask == &g_echoTaskBuffer);
     CHECK(Serial.str().find("[net] task creation failed") != std::string::npos);
 
     Serial.clear();

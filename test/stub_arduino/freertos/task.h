@@ -31,4 +31,10 @@ inline BaseType_t xTaskCreate(TaskFunction_t,
 }
 
 inline void vTaskDelay(TickType_t) {}
-inline void vTaskDelete(TaskHandle_t) {}
+inline int g_vTaskDeleteCalls = 0;
+inline TaskHandle_t g_lastDeletedTask = nullptr;
+
+inline void vTaskDelete(TaskHandle_t task) {
+    ++g_vTaskDeleteCalls;
+    g_lastDeletedTask = task;
+}
