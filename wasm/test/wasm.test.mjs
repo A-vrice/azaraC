@@ -299,3 +299,9 @@ test("別の realm で作られた Module とバイト列を受け付ける", as
   assert.ok(!(module instanceof WebAssembly.Module) && !(data instanceof Uint8Array));
   assert.equal((await createDecoder(module)).feed(data, T0).length, 1);
 });
+
+test("受信時刻の null は省略とみなさず拒否する", async () => {
+  const decoder = await createDecoder(wasm);
+  assert.throws(() => decoder.feed(`${EEW}\r\n`, null), RangeError);
+  assert.equal(decoder.feed(`${EEW}\r\n`, undefined).length, 1);
+});

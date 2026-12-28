@@ -43,8 +43,9 @@ class Decoder {
    */
   feed(data, unixMs) {
     // timeOrigin を足して UNIX 時刻の近くに揃え、unixMs の有無が混ざっても起点が飛ばないようにする。
-    const elapsedMs = unixMs ?? performance.timeOrigin + performance.now();
-    unixMs ??= Date.now();
+    // null は記録時刻の欠落とみなし、省略扱いにせず下の検査で拒否する。
+    const elapsedMs = unixMs === undefined ? performance.timeOrigin + performance.now() : unixMs;
+    if (unixMs === undefined) unixMs = Date.now();
     if (!Number.isFinite(unixMs) || unixMs < 0 || unixMs >= 2 ** 32 * 1000) {
       throw new RangeError(`invalid unixMs: ${unixMs}`);
     }
