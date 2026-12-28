@@ -16,13 +16,14 @@ struct SerialStub : StringPrint {
     size_t available() const { return input.size() - pos; }
     int read() { return static_cast<unsigned char>(input.at(pos++)); }
     using StringPrint::println;
-    void println(int) {}
+    void println(int value) { println(std::to_string(value).c_str()); }
 };
 SerialStub Serial, Serial1;
 constexpr int SERIAL_8N1 = 0;
 uint32_t now = 0;
 uint32_t millis() { return now; }
-void delay(uint32_t) {}
+bool delayAdvancesClock = false;
+void delay(uint32_t ms) { if (delayAdvancesClock) now += ms; }
 
 #define ESP32
 #include "../../examples/wifi_client/wifi_client.ino"
@@ -34,6 +35,9 @@ void resetQueuesAndSerial() {
     Serial1.input.clear();
     Serial1.pos = 0;
     wifiClient = WiFiClient{};
+    WiFi = WiFiStub{};
+    now = 0;
+    delayAdvancesClock = false;
     g_xTaskCreateReturn = pdPASS;
     g_xTaskCreateStaticOk = true;
     g_vTaskDeleteCalls = 0;
@@ -287,6 +291,126 @@ TEST_CASE("WiFi: after a partial write the next network steps resend the whole r
     CHECK(wifiClient.sent == "abcd\n");
     CHECK(g_freeQueue->count == kTxQueueSize);
     now = 0;
+}
+
+TEST_CASE("WiFi: after a zero-byte send failure the next network steps wait before reconnecting") {
+    resetQueuesAndSerial();
+    uint8_t idx = 0;
+    REQUIRE(xQueueReceive(g_freeQueue, &idx, 0) == pdTRUE);
+    g_txSlots[idx].len = 4;
+    std::memcpy(g_txSlots[idx].buf, "abcd", 5);
+    REQUIRE(xQueueSend(g_readyQueue, &idx, 0) == pdTRUE);
+
+    NetState st;
+    networkTaskStep(st); // TCP 接続（時刻 0）
+    REQUIRE(wifiClient.connected());
+
+    // 接続から再接続間隔を過ぎた後の失敗でも、失敗時刻から数え直す
+    const uint32_t failedAt = kReconnectIntervalMs * 2;
+    now = failedAt;
+    wifiClient.budget = 0;
+    networkTaskStep(st);
+    CHECK_FALSE(wifiClient.connected());
+    CHECK(st.hasPending);
+    CHECK(g_resentPartial.load() == 0);
+
+    wifiClient.budget = SIZE_MAX;
+    now = failedAt + kReconnectIntervalMs - 1;
+    networkTaskStep(st);
+    CHECK(wifiClient.connections == 1);
+
+    now = failedAt + kReconnectIntervalMs;
+    networkTaskStep(st);
+    CHECK(wifiClient.connections == 2);
+    networkTaskStep(st);
+    CHECK(wifiClient.sent == "abcd\n");
+    CHECK(g_freeQueue->count == kTxQueueSize);
+}
+
+TEST_CASE("WiFi: TCP reconnect interval starts when the failed attempt returns") {
+    resetQueuesAndSerial();
+    wifiClient.connectDelayMs = kTcpConnectTimeoutMs + 1;
+    wifiClient.onConnect = [] { now += kTcpConnectTimeoutMs; };
+
+    NetState st;
+    now = 1000;
+    networkTaskStep(st);
+    REQUIRE(wifiClient.connections == 1);
+    const uint32_t returnedAt = 1000 + kTcpConnectTimeoutMs;
+    REQUIRE(now == returnedAt);
+
+    now = returnedAt + kReconnectIntervalMs - 1;
+    networkTaskStep(st);
+    CHECK(wifiClient.connections == 1);
+
+    now = returnedAt + kReconnectIntervalMs;
+    networkTaskStep(st);
+    CHECK(wifiClient.connections == 2);
+}
+
+TEST_CASE("WiFi: Wi-Fi reconnect interval starts when the failed attempt returns") {
+    resetQueuesAndSerial();
+    WiFi.currentStatus = WL_CONNECTED + 1;
+    delayAdvancesClock = true;
+
+    NetState st;
+    now = 1000;
+    networkTaskStep(st);
+    REQUIRE(WiFi.begins == 1);
+    REQUIRE(WiFi.reconnects == 0);
+    const uint32_t returnedAt = now;
+    REQUIRE(returnedAt - 1000 > kReconnectIntervalMs); // 待機が再接続間隔より長い
+
+    now = returnedAt + kReconnectIntervalMs - 1;
+    networkTaskStep(st);
+    CHECK(WiFi.reconnects == 0);
+
+    now = returnedAt + kReconnectIntervalMs;
+    networkTaskStep(st);
+    CHECK(WiFi.begins == 1);
+    CHECK(WiFi.reconnects == 1);
+    CHECK(wifiClient.connections == 0);
+}
+
+TEST_CASE("WiFi: networkTaskStep reports every loss counter once") {
+    resetQueuesAndSerial();
+    g_droppedOldest.store(11);
+    g_skippedTooLarge.store(12);
+    g_droppedFull.store(13);
+    g_resentPartial.store(14);
+    g_echoDropped.store(15);
+
+    NetState st;
+    networkTaskStep(st);
+    const std::string out = Serial.str();
+    CHECK(out.find("[tcp] dropped oldest (TX queue full): 11") != std::string::npos);
+    CHECK(out.find("[tcp] skipped (JSON exceeds buffer): 12") != std::string::npos);
+    CHECK(out.find("[tcp] dropped (TX queue full): 13") != std::string::npos);
+    CHECK(out.find("[tcp] partial write, resending: 14") != std::string::npos);
+    CHECK(out.find("[serial] echo dropped (echo queue full): 15") != std::string::npos);
+
+    Serial.clear();
+    networkTaskStep(st);
+    CHECK(Serial.str().find("dropped") == std::string::npos);
+    CHECK(Serial.str().find("skipped") == std::string::npos);
+    CHECK(Serial.str().find("resending") == std::string::npos);
+}
+
+TEST_CASE("WiFi: oversized JSON returns its slot while the TX queue has room") {
+    resetQueuesAndSerial();
+    // 枠を 1 つでも漏らすと、枠数を超える回数で尽きて以後の通報を送れなくなる
+    for (size_t i = 0; i < kTxQueueSize + 1; ++i) {
+        CAPTURE(i);
+        handleDecodedMessage(msg, 16);
+        CHECK(g_freeQueue->count == kTxQueueSize);
+    }
+    CHECK(g_readyQueue->count == 0);
+    CHECK(g_echoQueue->count == 0);
+    CHECK(g_droppedOldest.load() == 0);
+    CHECK(g_skippedTooLarge.load() == kTxQueueSize + 1);
+
+    handleDecodedMessage(msg);
+    CHECK(g_readyQueue->count == 1);
 }
 
 TEST_CASE("WiFi: networkTaskStep drains echo only when the echo task is missing") {

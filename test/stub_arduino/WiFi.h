@@ -5,10 +5,14 @@
 
 constexpr int WL_CONNECTED = 1;
 struct WiFiStub {
-    void begin(const char*, const char*) {}
-    void reconnect() {}
+    int currentStatus = WL_CONNECTED;
+    unsigned begins = 0;
+    unsigned reconnects = 0;
+
+    void begin(const char*, const char*) { ++begins; }
+    void reconnect() { ++reconnects; }
     void setAutoReconnect(bool) {}
-    int status() const { return WL_CONNECTED; }
+    int status() const { return currentStatus; }
     const char* localIP() const { return "127.0.0.1"; }
 };
 inline WiFiStub WiFi;
@@ -22,10 +26,12 @@ public:
     size_t budget = SIZE_MAX;
     size_t closeAfter = SIZE_MAX; // この総バイト数を受け付けた直後に切断する
     std::string sent;
+    void (*onConnect)() = nullptr; // connect() の待機中に時計を進めるためのフック
 
     bool connected() const { return open; }
     bool connect(const char*, int, int32_t timeoutMs) {
         ++connections;
+        if (onConnect) onConnect();
         if (connectDelayMs > timeoutMs) return false;
         open = true;
         sent.clear();
