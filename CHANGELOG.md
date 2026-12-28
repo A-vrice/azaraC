@@ -9,12 +9,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
-- **緊急地震速報の仮定震源フラグ**: `EewData::isAssumedHypocenter()` と、JSONの `data.assumed_hypocenter`（真偽値、常時出力）を追加した。仕様は深さ10km・M1.0の組を仮定震源の印と定めるが、これまでは実際の値と区別できなかった。生コードとラベル、構造体のサイズは変わらない。キーの追加だけなので `schema_version` は3のままとし、この運用を `docs/json-formats.md` に明記した。
+- **緊急地震速報の仮定震源フラグ**: `EewData::isAssumedHypocenter()` と、JSONの `data.assumed_hypocenter`（Bool、常に出力）を追加した。深さが10kmかつM1.0のときは過程震源として扱う必要があるが、実際の値と区別できなかったため。キーの追加以外の変更はないため `schema_version` は3のままとし、この運用を `docs/json-formats.md` に明記した。
 
 ### Fixed
 
-- **台風の4〜5日先予報の `reference_time` が約1か月前になる**: 月を持たない日時は、基準から3日を超えて先なら前月とみなしていた。台風だけ7日に広げた（経過時間 `Du` の最大は127時間）。ほかのカテゴリは3日のままである。
-- **NMEAの余分なバイトの検査がNULで破れる**: 63 / 64桁のhexの後にNULと任意のバイトを置き、チェックサムを合わせた文を受理していた。文中の制御文字（0x20未満）で文を破棄する。
+- **台風の4〜5日先予報の `reference_time` が約1か月前になる**: これまで基準日時から3日以上未来の日付を前月とみなしていたが、台風に限り7日に広げた（経過時間 `Du` の仕様上の最大は127時間）。
+- **NMEAの余分なバイトの検査がNULで破損する**: チェックサムが合致している場合、63 / 64桁のhexの後にNULと任意のバイトが含まれた電文を受理していた。制御文字（0x00~0x19）が含まれる電文は破棄される。
 - **`AZARAC_DEDUP_SLOTS` / `AZARAC_DEDUP_WAYS` の過大な値を拒否する**: 16 bitへ切り詰められて0セットの表ができる構成がコンパイルを通っていた。
 - **全MT=43カテゴリ無効時の `-Wunused-parameter` 警告**を解消した。
 - **ホスト用 `Print` shimの `print(const void*)` を削除扱いにした**: 終端の無いバイト列をC文字列として読み、範囲外を読み得た。実機のArduinoコアには影響しない。
