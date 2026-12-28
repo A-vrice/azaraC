@@ -9,6 +9,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { after, before, test } from "node:test";
 import { fileURLToPath } from "node:url";
+import { runInNewContext } from "node:vm";
 
 import { createDecoder } from "../azarac.mjs";
 
@@ -272,4 +273,29 @@ test("reference.cpp が unix_ms の正常境界を受け入れ異常値を終了
   for (const unixMs of [NaN, -1, Infinity, 4294967296000]) {
     assert.equal(run(unixMs).status, 4, `expected status 4 for unixMs=${unixMs}`);
   }
+});
+
+test("受信時刻を省略したときは、端末時計の補正で履歴を失わない", async (t) => {
+  for (const jump of [-3_600_000, -5_000, 5_000, 3_600_000]) {
+    const decoder = await createDecoder(wasm);
+    let now = T0;
+    const clock = t.mock.method(Date, "now", () => now);
+    const messages = [];
+    assert.equal(decoder.feed(`${EEW}\r\n`).length, 1);
+    nankai.forEach((page, i) => {
+      if (i === 1) now += jump;
+      messages.push(...decoder.feed(`${page}\r\n`));
+    });
+    assert.equal(messages.length, 1, `jump ${jump}: 南海トラフの集約`);
+    assert.deepEqual(decoder.feed(`${EEW}\r\n`), [], `jump ${jump}: 重複排除`);
+    clock.mock.restore();
+  }
+});
+
+test("別の realm で作られた Module とバイト列を受け付ける", async () => {
+  const foreign = runInNewContext("({ WebAssembly, Uint8Array })");
+  const module = new foreign.WebAssembly.Module(foreign.Uint8Array.from(wasm));
+  const data = foreign.Uint8Array.from(bytes(`${EEW}\r\n`));
+  assert.ok(!(module instanceof WebAssembly.Module) && !(data instanceof Uint8Array));
+  assert.equal((await createDecoder(module)).feed(data, T0).length, 1);
 });

@@ -38,9 +38,13 @@ class Decoder {
    * 受信データ（UBX / NMEA）を渡し、成立した新規の電文を受信順に返す。電文の途中で区切って渡してよい。
    * 複数の受信機のデータを 1 つの Decoder に混ぜるときは、電文の境界で区切ること。
    * @param data バイト列、または NMEA の文字列
-   * @param unixMs 受信時刻（UNIX ミリ秒）。重複排除の期限と、年の無い発表時刻の解決に使う
+   * @param unixMs 受信時刻（UNIX ミリ秒）。記録したログの再生では記録時刻を渡す。重複排除・南海トラフ集約の期限と、年の無い発表時刻の解決に使う。
+   *   省略すると現在時刻を使い、期限は端末時計の補正に影響されない単調時計で測る
    */
-  feed(data, unixMs = Date.now()) {
+  feed(data, unixMs) {
+    // timeOrigin を足して UNIX 時刻の近くに揃え、unixMs の有無が混ざっても起点が飛ばないようにする。
+    const elapsedMs = unixMs ?? performance.timeOrigin + performance.now();
+    unixMs ??= Date.now();
     if (!Number.isFinite(unixMs) || unixMs < 0 || unixMs >= 2 ** 32 * 1000) {
       throw new RangeError(`invalid unixMs: ${unixMs}`);
     }
@@ -49,7 +53,7 @@ class Decoder {
       throw new TypeError("data must be a Uint8Array or a string");
     }
 
-    this.#wasm.azarac_set_clock(unixMs);
+    this.#wasm.azarac_set_clock(elapsedMs);
     const reportUnix = Math.floor(unixMs / 1000);
     const messages = [];
     for (let start = 0; start < bytes.length; start += this.#input.length) {
