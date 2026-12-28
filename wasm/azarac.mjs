@@ -24,6 +24,7 @@ class Decoder {
   #input;
   #outputPtr;
   #text = new TextDecoder("utf-8", { fatal: true });
+  #encoder = new TextEncoder();
 
   constructor(instance) {
     this.#wasm = instance.exports;
@@ -43,7 +44,7 @@ class Decoder {
     if (!Number.isFinite(unixMs) || unixMs < 0 || unixMs >= 2 ** 32 * 1000) {
       throw new RangeError(`invalid unixMs: ${unixMs}`);
     }
-    const bytes = typeof data === "string" ? new TextEncoder().encode(data) : data;
+    const bytes = typeof data === "string" ? this.#encoder.encode(data) : data;
     if (!(ArrayBuffer.isView(bytes) && Object.prototype.toString.call(bytes) === "[object Uint8Array]")) {
       throw new TypeError("data must be a Uint8Array or a string");
     }
@@ -55,7 +56,12 @@ class Decoder {
       const chunk = bytes.subarray(start, start + this.#input.length);
       this.#input.set(chunk);
       for (let used = 0; used < chunk.length;) {
-        used += this.#wasm.azarac_feed(used, chunk.length - used, reportUnix);
+        const remaining = chunk.length - used;
+        const consumed = this.#wasm.azarac_feed(used, remaining, reportUnix);
+        if (!(consumed > 0 && consumed <= remaining)) {
+          throw new Error(`azarac_feed returned invalid byte count: ${consumed} (remaining: ${remaining})`);
+        }
+        used += consumed;
         const length = this.#wasm.azarac_take_json();
         if (length < 0) throw new Error("azaraC output buffer is too small");
         if (length > 0) {

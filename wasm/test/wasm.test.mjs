@@ -195,3 +195,81 @@ test("HTTP エラーの応答を拒否する", async () => {
   await assert.rejects(createDecoder(new Response("not found", { status: 404 })), /HTTP 404/);
   assert.equal((await createDecoder(new Response(wasm))).feed(`${EEW}\r\n`, T0).length, 1);
 });
+
+// 指定した body を azarac_feed(offset, remaining, reportUnix) として返す最小の WASM モジュール。
+function makeStubWasm(feedBody) {
+  const leb = (n) => {
+    const out = [];
+    do { out.push((n & 0x7f) | (n >= 0x80 ? 0x80 : 0)); n >>>= 7; } while (n > 0);
+    return out;
+  };
+  const sec = (id, body) => [id, ...leb(body.length), ...body];
+  const str = (s) => [...leb(s.length), ...Buffer.from(s, "ascii")];
+  const exp = (name, kind, index) => [...str(name), kind, index];
+  const func = (body) => {
+    const inner = [0x00, ...body, 0x0b];
+    return [...leb(inner.length), ...inner];
+  };
+  // types: 0: ()->(), 1: ()->i32, 2: (f64)->(), 3: (i32,i32,i32)->i32
+  const typeSec = sec(0x01, [
+    4,
+    0x60, 0, 0,
+    0x60, 0, 1, 0x7f,
+    0x60, 1, 0x7c, 0,
+    0x60, 3, 0x7f, 0x7f, 0x7f, 1, 0x7f,
+  ]);
+  // funcs: 0:_initialize, 1:azarac_input, 2:azarac_input_capacity, 3:azarac_output, 4:azarac_set_clock, 5:azarac_feed, 6:azarac_take_json, 7:azarac_reset
+  const funcSec = sec(0x03, [8, 0, 1, 1, 1, 2, 3, 1, 0]);
+  const memSec = sec(0x05, [1, 0x00, 1]);
+  const exportSec = sec(0x07, [
+    9,
+    ...exp("memory", 0x02, 0),
+    ...exp("_initialize", 0x00, 0),
+    ...exp("azarac_input", 0x00, 1),
+    ...exp("azarac_input_capacity", 0x00, 2),
+    ...exp("azarac_output", 0x00, 3),
+    ...exp("azarac_set_clock", 0x00, 4),
+    ...exp("azarac_feed", 0x00, 5),
+    ...exp("azarac_take_json", 0x00, 6),
+    ...exp("azarac_reset", 0x00, 7),
+  ]);
+  const codeSec = sec(0x0a, [
+    8,
+    ...func([]),
+    ...func([0x41, 0x00]),
+    ...func([0x41, 0x10]),
+    ...func([0x41, 0x00]),
+    ...func([]),
+    ...func(feedBody),
+    ...func([0x41, 0x00]),
+    ...func([]),
+  ]);
+  return new Uint8Array([0x00, 0x61, 0x73, 0x6d, 0x01, 0x00, 0x00, 0x00, ...typeSec, ...funcSec, ...memSec, ...exportSec, ...codeSec]);
+}
+
+test("azarac_feed が不正な消費バイト数を返したら Error を送出する", async () => {
+  const cases = [
+    ["0", [0x41, 0x00]],
+    ["-1", [0x41, 0x7f]],
+    ["remaining + 1", [0x20, 0x01, 0x41, 0x01, 0x6a]],
+  ];
+  for (const [label, feedBody] of cases) {
+    const decoder = await createDecoder(makeStubWasm(feedBody));
+    assert.throws(() => decoder.feed("a", T0), Error, `case: ${label}`);
+  }
+});
+
+test("reference.cpp が unix_ms の正常境界を受け入れ異常値を終了コード 4 で拒否する", () => {
+  const run = (unixMs) => {
+    const head = Buffer.alloc(12);
+    head.writeDoubleLE(unixMs, 0);
+    head.writeUInt32LE(0, 8);
+    return spawnSync(referenceBin, { input: head });
+  };
+  for (const unixMs of [0, 4294967295999]) {
+    assert.equal(run(unixMs).status, 0, `expected status 0 for unixMs=${unixMs}`);
+  }
+  for (const unixMs of [NaN, -1, Infinity, 4294967296000]) {
+    assert.equal(run(unixMs).status, 4, `expected status 4 for unixMs=${unixMs}`);
+  }
+});

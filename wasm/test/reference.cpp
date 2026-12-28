@@ -33,6 +33,7 @@ int main() {
     uint32_t len = 0;
     std::vector<uint8_t> data;
     while (read_f64_le(unix_ms)) {
+        if (!(unix_ms >= 0.0 && unix_ms < 4294967296000.0)) return 4;
         if (!read_u32_le(len)) return 2;
         data.resize(len);
         if (len && fread(data.data(), 1, len, stdin) != len) return 2;
