@@ -774,6 +774,12 @@ TEST_CASE("Time: typhoon margin is 7 days only for Forecast") {
     // 実況（1: Analysis）・推定（2: Estimate）は 4 日先でも 3 日境界を超えて前月側になる
     CHECK(decode(base, 14, 12, 30, 1).unix_time == daysFromCivil(2024, 5, 14) * 86400u + 12u * 3600u + 30u * 60u);
     CHECK(decode(base, 14, 12, 30, 2).unix_time == daysFromCivil(2024, 5, 14) * 86400u + 12u * 3600u + 30u * 60u);
+    // 未定義値（0, 4..7）も 3 日境界のまま前月側になる
+    for (uint8_t ref_type : {uint8_t{0}, uint8_t{4}, uint8_t{5}, uint8_t{6}, uint8_t{7}}) {
+        CAPTURE(static_cast<unsigned>(ref_type));
+        CHECK(decode(base, 14, 12, 30, ref_type).unix_time ==
+              daysFromCivil(2024, 5, 14) * 86400u + 12u * 3600u + 30u * 60u);
+    }
     // 過去側（実況）
     CHECK(decode(base, 9, 0, 0, 1).unix_time == daysFromCivil(2024, 6, 9) * 86400u);
     // 年と月を跨ぐ 5 日先の予報
