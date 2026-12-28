@@ -169,7 +169,7 @@ integration/test_wifi_client.o: override CXXFLAGS += -Istub_arduino
 %.o: %.cpp
 	$(CXX) $(CXXFLAGS) $(CXXFLAGS_EXTRA) -c $< -o $@
 
-run: all test-clock-idle utf8-trim config-policies definition-json
+run: all test-clock-idle utf8-trim config-policies definition-json l1s-archive
 	$(RUN_PREFIX)$(TEST_BIN)
 
 # update-definitions の信頼境界を跨ぐ JSON のスキーマと、描画時の stale/manual ヘッダ規則を検証する。
@@ -177,6 +177,11 @@ run: all test-clock-idle utf8-trim config-policies definition-json
 .PHONY: definition-json
 definition-json:
 	$(PYTHON) -B scripts/test_definition_json.py
+
+# compare-realdata が使う .l1s 読み取りの検証。実データは CI に無いので、実電文から組み立てたアーカイブで確かめる。
+.PHONY: l1s-archive
+l1s-archive:
+	$(PYTHON) -B scripts/test_l1s_archive.py
 
 # 縮小バジェット経路の検証（既定は 63 = 仕様最大）。打ち切りを含む MAX_PAGES
 # 依存の分岐を通すため -B で全体を再ビルドする。CXXFLAGS_EXTRA は依存関係に
