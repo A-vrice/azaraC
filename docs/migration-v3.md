@@ -32,7 +32,7 @@ if (parser.getNankaiProgress(key, progress)) {
 
 `AZARAC_ENABLE_EEW=0` など、MT=43 のカテゴリを無効にすると、対応するペイロード型とアクセサ（例: `azaraC::EewData`、`Mt43Data::getEew()`）は存在しなくなります。複数の構成で使うコードでは、呼び出しだけでなく型の参照も `#if AZARAC_ENABLE_EEW` などで囲んでください。南海トラフを無効にすると `NankaiEventKey`、`NankaiProgress`、`getNankaiProgress()` も除外されます。
 
-一方 `AZARAC_ENABLE_DCX_CAMF=0` のときは`Mt44Data` と `getMt44()` のみ残り、`getMt44()` は常に `nullptr` を返します。
+一方 `AZARAC_ENABLE_DCX_CAMF=0` のときは `Mt44Data` と `getMt44()` などが残り、`getMt44()` は常に `nullptr` を返します。
 
 ### MT=44 の楕円方位角
 
@@ -44,7 +44,7 @@ if (parser.getNankaiProgress(key, progress)) {
 
 - 津波の `data` に `notifications` 配列を追加しました。通知がない場合も空配列を出力します。
 - ルート直下に `is_test` を追加しました。MT=43で `report_classification` が `7` なら `true`、`1..3` なら `false`、未知/予約済みの値では `null` が出力されます。MT=44では `dcx_type` が `"NULL"` なら `null`、`a1` が `0` なら `true`、`1..3` なら `false`、未知の値では `null` です。`invalid_mt43` / `invalid_mt44` / `unsupported_msg_type` のときはフィールドが省略されます。
-- `unsupported_category` の `note` を `data` 内からルート直下へ移動しました。構造は `"data":{},"note":"unsupported_category"` となります。パーサは `msg_type` より先に `"note" in msg` を参照してエラーの有無を確認をしてください。
+- `unsupported_category` の `note` を `data` 内からルート直下へ移動しました。構造は `"data":{},"note":"unsupported_category"` となります。パーサは `msg_type` より先に `"note" in msg` を参照してエラーの有無を確認してください。
 - `crc24` は下位24bitのみを6桁の大文字16進数で出力する挙動に変更しました。上位8bitは切り捨てられます。
 - 津波と北西太平洋津波の `height_lower` / `height_upper` が `height_lower_m` / `height_upper_m` にリネームされ、`arrival_status` は常時出力されるようになります。到達時刻が解決できたときは `arrival_status: null` が出力されます。
 - 震源と台風の `lat_deg` / `lon_deg` を `lat_d` / `lon_d` にリネームしました。MT=44の楕円が持つ `lat_deg` / `lon_deg` は変更していません。

@@ -77,7 +77,7 @@ constexpr inline uint32_t dedupEventToken(uint8_t info_code, uint8_t information
 // 1 判定のコストは高々 WAYS で、AZARAC_DEDUP_SLOTS には比例しない。
 // セット内の追い出し対象は最終受信が最も古いもの。
 #if AZARAC_ENABLE_DEDUP
-// uint8_t / uint16_t 切り詰められると、後続の assert を素通りして 0 セットの表ができてしまう。
+// uint8_t / uint16_t に切り詰められると、後続の assert を素通りして 0 セットの表ができてしまう。
 static_assert(AZARAC_DEDUP_WAYS >= 1 && AZARAC_DEDUP_WAYS <= 255,
               "AZARAC_DEDUP_WAYS must be in 1..255");
 static_assert(AZARAC_DEDUP_SLOTS >= AZARAC_DEDUP_WAYS && AZARAC_DEDUP_SLOTS / AZARAC_DEDUP_WAYS <= 32768,
