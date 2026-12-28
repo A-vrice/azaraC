@@ -612,6 +612,10 @@ config-policies:
 		fi; \
 		$(PYTHON) -c "assert 'must be in 1..' in open('dedup_policy_error.log').read()"; \
 	done; $(RM) dedup_policy_error.log; echo "dedup-policy: invalid sizes rejected"
+	@set -e; for flags in "-DAZARAC_DEDUP_SLOTS=32768 -DAZARAC_DEDUP_WAYS=1+7" "-DAZARAC_DEDUP_SLOTS=448+64"; do \
+		$(CXX) -std=c++17 -Wall -Wextra -Werror -I../src -DARDUINO=0 $$flags \
+			-fsyntax-only tools/dedup_policy_probe.cpp; \
+	done; echo "dedup-policy: expression-valued sizes accepted"
 	@set -e; for arduino in 0 1; do for macros in 0 1; do \
 		$(CXX) -std=c++17 -Wall -Wextra -Werror -Istub_arduino -I../src -DARDUINO=$$arduino \
 			-DAZARAC_TEST_CORE_MACROS=$$macros -fsyntax-only tools/macro_restore_probe.cpp; \
