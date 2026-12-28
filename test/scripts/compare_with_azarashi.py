@@ -82,9 +82,16 @@ def download_l1s_archive(url: str, filepath: str) -> None:
     for _ in iter_l1s_records(data):
         pass
     partial = filepath + ".part"
-    with open(partial, "wb") as f:
-        f.write(data)
-    os.replace(partial, filepath)
+    try:
+        with open(partial, "wb") as f:
+            f.write(data)
+        os.replace(partial, filepath)
+    except BaseException:
+        try:
+            os.unlink(partial)
+        except OSError:
+            pass
+        raise
 
 
 def parse_l1s_archive(filepath: str) -> list[dict]:
