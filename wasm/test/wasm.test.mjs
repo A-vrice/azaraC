@@ -305,3 +305,10 @@ test("受信時刻の null は省略とみなさず拒否する", async () => {
   assert.throws(() => decoder.feed(`${EEW}\r\n`, null), RangeError);
   assert.equal(decoder.feed(`${EEW}\r\n`, undefined).length, 1);
 });
+
+test("空入力でも時刻の後退で履歴を破棄する", async () => {
+  const decoder = await createDecoder(wasm);
+  assert.equal(decoder.feed(`${EEW}\r\n`, T0).length, 1);
+  assert.deepEqual(decoder.feed("", T0 - 5_000), []);
+  assert.equal(decoder.feed(`${EEW}\r\n`, T0 + 1).length, 1);
+});

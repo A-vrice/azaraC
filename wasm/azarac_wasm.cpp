@@ -43,6 +43,7 @@ AZARAC_WASM_EXPORT(azarac_set_clock) void azarac_set_clock(double now_ms) {
     // NaN / 負値 / 範囲外は f64->u64 変換でトラップし得るため、キャスト前に弾く。
     if (!(now_ms >= 0.0 && now_ms < 4294967296000.0)) return;
     g_now_ms = static_cast<uint64_t>(now_ms);
+    g_parser.updateClock();
 }
 
 // 入力バッファの [offset, offset + len) を読み、電文が 1 通成立した時点で止まる。戻り値は消費したバイト数。

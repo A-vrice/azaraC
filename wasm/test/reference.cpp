@@ -38,6 +38,7 @@ int main() {
         data.resize(len);
         if (len && fread(data.data(), 1, len, stdin) != len) return 2;
         g_now_ms = static_cast<uint64_t>(unix_ms);
+        parser.updateClock();
         for (uint8_t byte : data) {
             if (!parser.feed(byte, message, static_cast<uint32_t>(unix_ms / 1000))) continue;
             size_t required = 0;
