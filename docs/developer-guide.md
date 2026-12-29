@@ -250,7 +250,7 @@ AVRツールチェーン（avr-gcc）はC++の標準ライブラリを一切含�
   `arduino-compile-required`（`.github/workflows/ci.yml`）はAVRをUnoとMega 2560の2台で見る — Unoは`basic_ubx` / `basic_nmea` / `basic_uno`の3つ、MegaはWiFi/RTOSを除く全exampleを既定カテゴリ（DCX/CAMF無効）でコンパイル/検証する。
   DCX/CAMF入りのfar-Flash構成は`make -C test bench`（`test/bench/avr/autoresearch.sh` stage 5）がArduinoの実レシピ（`-flto`）でリンクしてゲートする。SRAMの実測は858Bである。switch戦略のリテラルは、LTOで `.data` に落ちないよう名前空間スコープに置いている。
   LTO無しのMegaリンクは廃止した: 非LTO画像は約150KBで16bit関数ポインタの届く128KiBを超え、binutils 2.43ではリンクエラーになるためである（旧binutilsは警告で壊れたELFを通していた）。
-- **64 KiBを超えるFlashを持つAVR**: 定義テーブルは64 KiBを超えて配置されるため、`AZARAC_PGM_READ_*` / `AZARAC_STRCPY_P`（16 bitのPROGMEMポインタ）では範囲外になる。
+- **64 KiBを超えるFlashを持つAVR**: 定義テーブルは64 KiBを超えて配置されるため、`AZARAC_PGM_READ_*`（16 bitのPROGMEMポインタ）では範囲外になる。
   このとき定義テーブル自身は `internal/FlashString.h` がfar参照へ切り替わる。
   RAM上の文字列と固定リテラルを比較するときは `AZARAC_STRNCMP_P(a, "literal", n)` を使うこと（AVRでは `strncmp_P(a, PSTR(b), n)` になり、リテラルがSRAMに載らない。非AVRでは `strncmp`）。
   16 bit読み出しを使うのは一部progmemクラスタに置く表（`AZARAC_PROGMEM_NEAR`: CRC24Q・半径・B4レイアウト）とJSONキー（`PSTR`）のみである。

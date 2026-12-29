@@ -21,7 +21,7 @@ public:
 int main() {
     using namespace azaraC;
 #if AZARAC_ENABLE_DEDUP
-    static_assert(sizeof(internal::DedupFilter) == AZARAC_DEDUP_SLOTS * 8);
+    static_assert(sizeof(internal::DedupFilter) == (AZARAC_DEDUP_SLOTS) * 8);
 #else
     static_assert(sizeof(internal::DedupFilter) == 1);
 #endif

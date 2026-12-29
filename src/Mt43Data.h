@@ -100,6 +100,10 @@ struct EewData {
     // 予報区 80 区を電文 [130..209] のビット配置のまま保持（bit i = 予報区 i+1）。展開配列だと 81 B かかる。
     uint8_t  region_bitmap[10];
 
+    // 仮定震源の判定。仕様（IS-QZSS-DCR-017 Table 4.1.2-5）より De=10 かつ Ma=10のとき。
+    // true のとき depth / magnitude は固定値となる。
+    bool isAssumedHypocenter() const { return depth == 10u && magnitude == 10u; }
+
     // 対象予報区の個数
     uint8_t regionCount() const {
         uint8_t n = 0;
@@ -534,8 +538,9 @@ private:
         new (storage_) T(src ? *src : T());
     }
 
-    // active_type に対応する concrete payload を copy-construct し、C++17 でもコピー先の lifetime を開始する。
+    // active_type に対応する concrete payload を複製し、コピー先の lifetime を開始する。
     void copyFrom(const Mt43Data& other) {
+        (void)other;  // 全カテゴリ無効の構成では case が残らない
         switch (active_type) {
 #if AZARAC_ENABLE_EEW
             case ActiveType::Eew: constructCopyFrom<EewData>(other); break;

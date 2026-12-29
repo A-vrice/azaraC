@@ -262,6 +262,7 @@ if (s) {
 
 - `regionCount()` … 対象予報区数
 - `regionAt(i)` … 昇順i番目（0始まり）の予報区コード（1..80）。`i >= regionCount()` は0
+- `isAssumedHypocenter()` … 仮定震源による発表なら `true` となる。仕様では `depth == 10` かつ `magnitude == 10` のときを仮定震源として扱う。この固定値は実際の震源深さやマグニチュードを示すものではない
 - `addRegion(code)` … 予報区コード（1..80）を対象に追加する。範囲外は無視
 
 ### HypocenterData（震源情報）
@@ -694,7 +695,7 @@ DCRのカテゴリマクロ（12個）を0にすると、定義テーブルだ�
 | `AZARAC_DEDUP_MT44_MAX_WINDOW_MS` | 300000 | MT=44の情報有効時間（ms）の上限。`__AVR__` のみ定義され、常にA8由来の窓（最短6時間）を置き換える。ホストは上限を設けずA8の窓をそのまま使う |
 | `AZARAC_KEY_BUF_SIZE` | 36 | AVRでJSONのキーと固定値リテラルをFlashから書き出すときの、スタック上の一時バッファのバイト数。最長はキーの35 Bで、収まらないリテラルは `JsonKey` の生成時に `static_assert` でコンパイルエラーになる。非AVRではコピーは起きないが、長さの `static_assert` 検査には使われる |
 
-AVRプリセット: `__AVR__` では `azaraC_config.h` のプリセットが効き、有効カテゴリはボードによらずSEISMIC/TSUNAMIのみになります。他の10カテゴリは大容量ボードでも既定は無効です（全部有効にすると、256 KBのボードでもユーザーのコードを置く余地がほぼ残りません）。DCX/CAMFはオプトインで、`AZARAC_AVR_LARGE_FLASH=1` または `AZARAC_ENABLE_DCX_CAMF=1` で有効になります。プリセットの値とメモリ要件は [アーキテクチャ](architecture.md#メモリ設計) を参照してください。
+AVRプリセット: `__AVR__` では `azaraC_config.h` のプリセットが効き、有効カテゴリはボードによらずSEISMIC/TSUNAMIのみになります。他の10カテゴリは大容量ボードでも既定は無効です（全部有効にするとライブラリだけで約250 KBになり、Arduino Megaの書込み上限253,952 Bには実スケッチが収まりません）。DCX/CAMFはオプトインで、`AZARAC_AVR_LARGE_FLASH=1` または `AZARAC_ENABLE_DCX_CAMF=1` で有効になります。プリセットの値とメモリ要件は [アーキテクチャ](architecture.md#メモリ設計) を参照してください。
 AVRツールチェーンはlibstdc++ を含まないため、`src/internal/avr_std/` の最小シムが自動で適用され、APIは他のアーキテクチャと揃います。64 KiBを超えるFlashを持つAVRでのPROGMEMの扱いは [開発者ガイド](developer-guide.md) の「AVR開発」を参照してください。
 
 ## 南海トラフのページ集約

@@ -30,7 +30,8 @@ public:
     virtual void println()             { write('\n'); }
     virtual void println(const char* s){ print(s); write('\n'); }
     virtual void println(std::string_view s) { print(s); write('\n'); }
-    virtual void print(const void* s)  { if (s) print(static_cast<const char*>(s)); }
+    // 終端の無いバイト列を C 文字列として読ませない（uint8_t* などはここに解決される）。
+    void print(const void*) = delete;
 };
 
 // 動的バッファ（オーバーフローフリー）
@@ -63,10 +64,6 @@ public:
 
     void print(std::string_view s) override {
         if (!s.empty()) _buf.append(s.data(), s.size());
-    }
-
-    void print(const void* s) override {
-        if (s) _buf += static_cast<const char*>(s);
     }
 
     void print(int v) override {

@@ -34,14 +34,24 @@ protected:
     // 41 bit フィールドから LatLon（lat_ns:1, lat_d:7, lat_m:6, lat_s:6, lon_ew:1, lon_d:8, lon_m:6, lon_s:6）
     LatLon  extractLatLon(const uint8_t* buf, uint16_t start);
 
+    // 月を持たない DHM を、基準時刻から何秒先まで未来の事象とみなすか。超えたら直近の過去とする。
+    // 既定は発生済みの事象（発震・噴火など）向け。
+    static constexpr uint32_t kEventFutureMarginSec = 3u * 86400u;
+    // 台風の予報（ref_type == 3: Forecast）の reference_time は発表より数日先になる。
+    // 経過時間 Du は 7 bit（最大 127 時間 = 約 5.3 日）なので、発表の遅れ等を加味しても 7 日で十分と判断。
+    static constexpr uint32_t kTyphoonFutureMarginSec = 7u * 86400u;
+
     // day(5)+hour(5)+min(6)=16 bit のサブフィールド -> TimeFields report_unix: GPS/SNTP の UNIX 時刻。0 は未解決。
-    TimeFields extractDHM(const uint8_t* buf, uint16_t start, uint32_t report_unix);
+    TimeFields extractDHM(const uint8_t* buf, uint16_t start, uint32_t report_unix,
+                          uint32_t future_margin_sec = kEventFutureMarginSec);
 
     // report_unix を基準に (month,day,hour,minute) を解決する。
     // 範囲外入力（day 1-31 / hour 0-23 / minute 0-59 / month 0-12 以外）はフィールドを 0 化して拒否。
     // 基準時刻が無効（< 2000-01-01）、または暦に存在しない日付（2/30・4/31・平年 2/29 等）は
     // unix_time=0 の未解決（生フィールドは保持）。黙って別月日へ正規化しない。
-    static TimeFields resolveTime(uint8_t month, uint8_t day, uint8_t hour, uint8_t minute, uint32_t report_unix);
+    // future_margin_sec は month == 0（DHM のみ）のときだけ使う。
+    static TimeFields resolveTime(uint8_t month, uint8_t day, uint8_t hour, uint8_t minute, uint32_t report_unix,
+                                  uint32_t future_margin_sec = kEventFutureMarginSec);
 
     // 12 bit の到着時刻（day_offset:1, hour:5, min:6）-> TimeFields
     static TimeFields resolveArrivalTime(uint16_t raw, uint32_t base_unix);

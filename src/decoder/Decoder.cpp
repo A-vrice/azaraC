@@ -12,7 +12,7 @@ namespace internal {
 static constexpr uint32_t CRC24Q_POLY = 0x1864CFBu;
 
 // ニブル表の 1 項目: 4 bit の {i, 0000} を MSB-first, init=0 で取り込んだ結果。
-// 1 bit ずつの `crc <<= 1; if (crc & 0x1000000) crc ^= POLY;` を 4 回ぶん。表はここから生成する（手書き定数を置かない）。
+// 1 bit ずつの `crc <<= 1; if (crc & 0x1000000) crc ^= POLY;` 4回相当。表はここから自動生成。
 static constexpr uint32_t crc24qT4(uint32_t i) {
     uint32_t c = i << 20;
     for (uint8_t k = 0; k < 4; ++k) {
@@ -51,7 +51,7 @@ uint32_t Decoder::crc24q(const uint8_t* data, uint16_t bit_len) {
         c1 = (uint8_t)((((n1 & 0x0Fu) << 4) | (n0 >> 4)) ^ pgm_read_byte(&CRC24Q_T4B1[idx]));
         c2 = (uint8_t)((((n2 & 0x0Fu) << 4) | (n1 >> 4)) ^ pgm_read_byte(&CRC24Q_T4B2[idx]));
     }
-    // 端数（bit_len & 3 bit）は表の対象外なのでビット直列のまま処理する。
+    // 端数（bit_len & 3 bit）は表外のためビット直列で処理する。
     const uint8_t rem = bit_len & 3u;
     if (rem) {
         uint8_t byte = data[nibbles >> 1];
@@ -71,7 +71,7 @@ uint32_t Decoder::crc24q(const uint8_t* data, uint16_t bit_len) {
 
 #else
 
-// host: 32 bit シフトが 1 命令で済むので 32 bit 表をそのまま使う。
+// host: 32 bit シフトが 1 命令で済むので 32 bit table を使う。
 static constexpr uint32_t CRC24Q_T4[16] = {
     crc24qT4(0),  crc24qT4(1),  crc24qT4(2),  crc24qT4(3),
     crc24qT4(4),  crc24qT4(5),  crc24qT4(6),  crc24qT4(7),
@@ -86,7 +86,7 @@ uint32_t Decoder::crc24q(const uint8_t* data, uint16_t bit_len) {
         const uint8_t nib = (n & 1u) ? (data[n >> 1] & 0x0Fu) : (uint8_t)(data[n >> 1] >> 4);
         crc = ((crc << 4) & 0xFFFFFFu) ^ CRC24Q_T4[((crc >> 20) ^ nib) & 0x0Fu];
     }
-    // 端数（bit_len & 3 bit）は表の対象外なのでビット直列のまま処理する。
+    // 端数（bit_len & 3 bit）は表外のためビット直列で処理する。
     const uint8_t rem = bit_len & 3u;
     if (rem) {
         uint8_t byte = data[nibbles >> 1];
@@ -106,7 +106,7 @@ uint32_t Decoder::messageIdentity(uint8_t* bits) {
     const uint8_t mt = (uint8_t)((bits[1] >> 2) & 0x3Fu);   // MT = frame bit 8..13（byte 1 の上位 6 bit）
     if (mt != 44) return crc24q(bits + 1, 212);
     // SD（byte 1 の下位 2 bit + byte 2 = frame bit 14..23）だけゼロにして digest を取る。
-    // 32 B のフレームをコピーしないよう、対象 2 バイトを外して取ったあと戻す（呼び出し側から見てフレームは不変）。
+    // 32 B のフレームをコピーしないよう、対象 2 バイトを抽出後戻す（呼び出し側から見てフレームは不変）。
     const uint8_t sd_hi = bits[1];
     const uint8_t sd_lo = bits[2];
     bits[1] &= 0xFCu;
@@ -118,7 +118,7 @@ uint32_t Decoder::messageIdentity(uint8_t* bits) {
 }
 
 uint32_t Decoder::getBits(const uint8_t* buf, uint16_t start, uint8_t len) {
-    // OOB は 0 を返して oob_ を立て、decode() 側で弾く（組込みなので assert は使わない）。
+    // OOB は 0 を返して oob_ フラグを立て、decode() 側で弾く（組込みなので assert は使わない）。
     // 上限は 250 ではなく 256: Frame::bits は 256 bit 幅で、bit 250-255 は詰め物。
     // len > 32 は戻り値型に収まらない（AVR の 16bit start+len ラップも (uint32_t) ワイド化で防ぐ）。
     if (len > 32 || (uint32_t)start + len > 256u) { oob_ = true; return 0; }
@@ -237,7 +237,8 @@ uint32_t Decoder::days_from_civil(uint32_t y, uint32_t m, uint32_t d) {
 #endif
     uint32_t era = y / 400u;
     uint32_t yoe = y - era * 400u;
-    uint32_t doy = (153u * (m + (m > 2u ? (uint32_t)-3u : 9u)) + 2u) / 5u + d - 1u;
+    // (uint32_t)-3u は AVR の 16 bit int では 65533 になるので、civilMonth と同様に分岐内で減算。
+    uint32_t doy = (153u * (m > 2u ? m - 3u : m + 9u) + 2u) / 5u + d - 1u;
     uint32_t doe = yoe * 365u + yoe / 4u - yoe / 100u + doy;
     return era * 146097u + doe - 719468u;
 }
@@ -255,14 +256,16 @@ LatLon Decoder::extractLatLon(const uint8_t* buf, uint16_t start) {
     return ll;
 }
 
-TimeFields Decoder::extractDHM(const uint8_t* buf, uint16_t start, uint32_t report_unix) {
+TimeFields Decoder::extractDHM(const uint8_t* buf, uint16_t start, uint32_t report_unix,
+                               uint32_t future_margin_sec) {
     uint8_t d = getBits(buf, start,      5);
     uint8_t h = getBits(buf, start +  5, 5);
     uint8_t m = getBits(buf, start + 10, 6);
-    return resolveTime(0, d, h, m, report_unix);
+    return resolveTime(0, d, h, m, report_unix, future_margin_sec);
 }
 
-TimeFields Decoder::resolveTime(uint8_t month, uint8_t day, uint8_t hour, uint8_t minute, uint32_t report_unix) {
+TimeFields Decoder::resolveTime(uint8_t month, uint8_t day, uint8_t hour, uint8_t minute, uint32_t report_unix,
+                                uint32_t future_margin_sec) {
     TimeFields t{month, day, hour, minute, 0};
     // 範囲外（day 1-31 / hour 0-23 / minute 0-59 / month 0-12）はフィールドを 0 化して拒否。
     if (day < 1 || day > 31 || hour > 23 || minute > 59 || (month > 12 && month != 0)) {
@@ -303,9 +306,8 @@ TimeFields Decoder::resolveTime(uint8_t month, uint8_t day, uint8_t hour, uint8_
     }
 
     // 月なし（DHM のみ）: report_unix に最も近い有効な (day,hour,minute) を選ぶ。
-    // 数日の余裕は時計のずれと月境界を吸収する（01/31 23:00 の通報 + 02/01 02:00 の事象 → 2 月）。
+    // future_margin_sec の余裕は時計のずれと月境界を吸収する（01/31 23:00 の通報 + 02/01 02:00 の事象 → 2 月）。
     // 余裕を超えたら古い通報とみなし、直近の過去の出現へ落とす。
-    static constexpr uint32_t MARGIN_SEC = 3u * 86400u;
     uint32_t best_y = y, best_m = m;
     uint64_t best_diff = ~0ull;
     bool have_best = false;
@@ -323,7 +325,7 @@ TimeFields Decoder::resolveTime(uint8_t month, uint8_t day, uint8_t hour, uint8_
         if (diff < best_diff) { best_diff = diff; best_y = cy; best_m = cand_m; have_best = true; }
     }
     if (!have_best) return t;   // 防御: 3 候補すべて暦外（通常は到達しない）
-    if (best_diff <= MARGIN_SEC) {
+    if (best_diff <= future_margin_sec) {
         return finish(best_y, best_m);
     }
 
