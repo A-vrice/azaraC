@@ -14,7 +14,8 @@ azarashi の Python 実装を移植したもので、MT=43 (DCR/QZQSM) と MT=44
 - C++17 未満の記法や Arduino 互換を壊す機能の追加を指摘する。
 - 外部依存はゼロを保つ。
 - デコード結果の JSON は互換性が重要。
-- フィールドの追加・改名・削除は `docs/json-formats.md` と CHANGELOG の `schema_version` に従う破壊的変更として扱い、根拠を示す。
+- フィールドの改名・削除、型や意味の変更は `schema_version` を上げる破壊的変更として扱い、根拠を示す。
+- フィールドの追加では `schema_version` を上げない。`docs/json-formats.md` と CHANGELOG への記載漏れを指摘する。
 - 「表に該当なし」と「定義済みの空ラベル」、未解決時刻の `null` など、センチネル値の区別を潰す変更を指摘する。
 - テストは `make -C test run`（doctest 2.x）で実行する。
 - テストを通すために期待値を緩める変更や不要に書き換える変更を指摘する。

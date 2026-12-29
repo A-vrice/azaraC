@@ -69,6 +69,7 @@ initAs	KEYWORD2
 getEew	KEYWORD2
 regionCount	KEYWORD2
 regionAt	KEYWORD2
+isAssumedHypocenter	KEYWORD2
 addRegion	KEYWORD2
 getHypocenter	KEYWORD2
 getSeismic	KEYWORD2

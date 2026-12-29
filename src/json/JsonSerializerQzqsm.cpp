@@ -99,6 +99,7 @@ bool serializeEEW(const Mt43Data* d, Print& out) {
     AZARAC_LABEL(out, "magnitude_label",
         qzss_dcr_jma_eew_magnitude_lookup,
         qzss_dcr_jma_eew_magnitude_en_lookup, eew->magnitude, false);
+    wf_b(out, AZARAC_KEY("assumed_hypocenter"), eew->isAssumedHypocenter());
     wf_u(out, AZARAC_KEY("epicenter"), eew->epicenter);
     AZARAC_LABEL(out, "epicenter_label",
         qzss_dcr_jma_epicenter_and_hypocenter_lookup,

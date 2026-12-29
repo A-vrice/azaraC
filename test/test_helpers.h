@@ -13,6 +13,8 @@
 #include <cassert>
 #include <random>
 #include <string>
+#include <type_traits>
+#include <utility>
 #include <vector>
 
 using namespace azaraC;
@@ -131,6 +133,15 @@ inline uint32_t crc24qRef(const uint8_t* d, int total_bits) {
     return crc & 0xFFFFFF;
 }
 
+// 終端の無いバイト列を print() へ渡す誤用がコンパイルできないこと。
+template <typename P, typename Arg, typename = void>
+struct CanPrint : std::false_type {};
+template <typename P, typename Arg>
+struct CanPrint<P, Arg, std::void_t<decltype(std::declval<P&>().print(std::declval<Arg>()))>> : std::true_type {};
+static_assert(CanPrint<Print, const char*>::value, "print(const char*) must stay available");
+static_assert(!CanPrint<Print, const uint8_t*>::value, "Print must not read raw bytes as a C string");
+static_assert(!CanPrint<StringPrint, const uint8_t*>::value, "StringPrint must not read raw bytes as a C string");
+
 // NMEAデコードヘルパー
 
 inline bool decodeNmea(const char* nmea, Message& msg, uint32_t report_unix = 0) {
@@ -228,6 +239,13 @@ struct TestDecoder : Decoder {
     static void testDecodeEEW(const uint8_t* bits, Message& out, uint32_t now_unix) {
         TestDecoder t;
         t.decodeEEW(bits, out, now_unix);
+    }
+#endif
+
+#if (AZARAC_ENABLE_TYPHOON)
+    static void testDecodeTyphoon(const uint8_t* bits, Message& out, uint32_t report_unix) {
+        TestDecoder t;
+        t.decodeTyphoon(bits, out, report_unix);
     }
 #endif
 

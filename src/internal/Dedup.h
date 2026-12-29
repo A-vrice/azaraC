@@ -16,7 +16,7 @@
 #include "../azaraC_config.h"  // AZARAC_DEDUP_SLOTS の単一の定義元
 #include "MtCommonTypes.h"      // 共通の整数型（cstdint の AVR 分岐はここ）
 #if AZARAC_ENABLE_DEDUP
-static_assert(AZARAC_DEDUP_SLOTS > 0, "AZARAC_DEDUP_SLOTS must be > 0");
+static_assert((AZARAC_DEDUP_SLOTS) > 0, "AZARAC_DEDUP_SLOTS must be > 0");
 #endif
 #if defined(__AVR__)
 #include "avr_std/cstring"
@@ -74,12 +74,18 @@ constexpr inline uint32_t dedupEventToken(uint8_t info_code, uint8_t information
 }
 
 // 固定長のセット連想テーブル: 1 セット WAYS エントリで、セットは内容の安価なハッシュで選ぶ。
-// 1 判定のコストは高々 WAYS で、AZARAC_DEDUP_SLOTS には比例しない（平坦走査は生きた情報が少数でも全容量を歩く — benchmark が CHURN_NANOS_PER_OP として報告する経路）。
+// 1 判定のコストは高々 WAYS で、AZARAC_DEDUP_SLOTS には比例しない。
 // セット内の追い出し対象は最終受信が最も古いもの。
 #if AZARAC_ENABLE_DEDUP
-static constexpr uint8_t  DEDUP_WAYS = AZARAC_DEDUP_WAYS;
-static constexpr uint16_t DEDUP_SETS = AZARAC_DEDUP_SLOTS / DEDUP_WAYS;
-static_assert(AZARAC_DEDUP_SLOTS % DEDUP_WAYS == 0,
+// uint8_t / uint16_t に切り詰められると、後続の assert を素通りして 0 セットの表ができてしまう。
+// 設定マクロは式（例: 1+7）でも渡せるので、展開は必ず括弧で囲む。
+static_assert((AZARAC_DEDUP_WAYS) >= 1 && (AZARAC_DEDUP_WAYS) <= 255,
+              "AZARAC_DEDUP_WAYS must be in 1..255");
+static_assert((AZARAC_DEDUP_SLOTS) >= (AZARAC_DEDUP_WAYS) && (AZARAC_DEDUP_SLOTS) / (AZARAC_DEDUP_WAYS) <= 32768,
+              "AZARAC_DEDUP_SLOTS / AZARAC_DEDUP_WAYS must be in 1..32768");
+static constexpr uint8_t  DEDUP_WAYS = (AZARAC_DEDUP_WAYS);
+static constexpr uint16_t DEDUP_SETS = (AZARAC_DEDUP_SLOTS) / DEDUP_WAYS;
+static_assert((AZARAC_DEDUP_SLOTS) % DEDUP_WAYS == 0,
               "AZARAC_DEDUP_SLOTS must be a multiple of AZARAC_DEDUP_WAYS");
 static_assert((DEDUP_SETS & (DEDUP_SETS - 1)) == 0,
               "AZARAC_DEDUP_SLOTS / AZARAC_DEDUP_WAYS must be a power of two");
@@ -107,7 +113,7 @@ private:
     };
 
     // RAM 予算はここで決まる（AZARAC_DEDUP_SLOTS × 8 B）。
-    // 鍵を広げる・svid を足す・窓を保存する変更は必ずこの assert に当たるので、黙って増えない。
+    // 鍵を広げる・svid を足す・ウィンドウを保存する変更は必ずこの assert に当たるので、検出できる
     static_assert(sizeof(Entry) == 8,
                   "DedupFilter::Entry must stay 8 bytes: identity 4 B + last_seen 4 B. "
                   "A wider key (e.g. storing svid) multiplies the RAM of every slot.");
