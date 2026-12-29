@@ -1,4 +1,5 @@
 #include <atomic>
+#include <cstdint>
 #include <azaraC.h>
 #include <WiFi.h>
 #include "doctest.h"
@@ -17,6 +18,7 @@ struct SerialStub : StringPrint {
     int read() { return static_cast<unsigned char>(input.at(pos++)); }
     using StringPrint::println;
     void println(int value) { println(std::to_string(value).c_str()); }
+    void println(uint32_t value) { println(std::to_string(value).c_str()); }
 };
 SerialStub Serial, Serial1;
 constexpr int SERIAL_8N1 = 0;
@@ -700,4 +702,17 @@ TEST_CASE("WiFi: independent echo queue delivers all queued messages without dou
     }
 }
 #endif
+
+TEST_CASE("WiFi: SerialStub println prints uint32_t values >= 2^31 without sign conversion") {
+    resetQueuesAndSerial();
+    Serial.println(uint32_t{2147483648u});
+    Serial.println(UINT32_MAX);
+    CHECK(Serial.str() == "2147483648\n4294967295\n");
+
+    resetQueuesAndSerial();
+    g_droppedOldest.store(uint32_t{2147483648u});
+    drainTxCounters();
+    CHECK(Serial.str().find("[tcp] dropped oldest (TX queue full): 2147483648\n") != std::string::npos);
+}
+
 } // namespace wifi_example
