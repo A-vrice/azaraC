@@ -43,6 +43,9 @@ qzss-specs/
 azarashi*
 qzssmsg.txt
 
+# WebAssembly ビルド生成物
+wasm/dist/
+
 # OS files
 Thumbs.db
 .DS_Store

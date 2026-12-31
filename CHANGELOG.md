@@ -9,6 +9,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- **WebAssembly版を追加した**: `wasm/` でブラウザとNode.js向けにビルドできる。`src/` の復号処理は共通で、同じ入力と時計を与えたネイティブ版との差分テストをCIで行う。npmには未公開。
+- **`AZARAC_EXTERNAL_CLOCK` を追加した**: 1にすると、受信時刻を利用側の `azarac_now_ms()` から取る。時計を持たない環境や、記録時刻でのログ再生に使う。既定の動作は変わらない。
 - **緊急地震速報の仮定震源フラグ**: `EewData::isAssumedHypocenter()` と、JSON の `data.assumed_hypocenter`（bool、常に出力）を追加した。深さが 10km かつ M1.0 のときは仮定震源として扱う必要があるが、実際の値と区別できなかったため。キー追加以外の変更はないため `schema_version` は 3 のままとし、この運用を `docs/json-formats.md` に明記した。
 
 ### Fixed

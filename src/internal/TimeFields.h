@@ -4,6 +4,7 @@
 // - その他の Arduino: millis()（約 49.7 日で巻き戻る）を volatile カウンタで uint64_t へ拡張する。<atomic> を使わない（32 bit MCU の libatomic リンク問題を避ける）。
 //   この拡張は呼び出し時にしか折り返しを数えないため、2^32 ms 以上の無受信期間を跨ぐ可能性がある用途は Parser::updateClock() で定期的に観測する。
 // - ホスト: std::chrono::steady_clock。
+// - AZARAC_EXTERNAL_CLOCK=1: 組み込む側が定義する azarac_now_ms()。WASMのように時計を持たない環境と、記録時刻でログを再生する用途向け。
 // volatile + read-compute-write は同期していない: マルチコアの呼び出し側では非単調な値を見得るが、単一タスクでの使用は安全。
 // AVR と Cortex-M では、割り込みを無条件に許可するのではなく、呼び出し側の割り込み状態を保存して復元する。
 #if defined(__AVR__)
@@ -11,7 +12,10 @@
 #else
 #include <cstdint>
 #endif
-#if defined(ARDUINO) && ARDUINO >= 1
+#if defined(AZARAC_EXTERNAL_CLOCK) && AZARAC_EXTERNAL_CLOCK
+// 64 bit ミリ秒。起点は問わないが、巻き戻すと履歴が破棄され得る（Parser::observeClock 参照）。
+extern "C" uint64_t azarac_now_ms(void);
+#elif defined(ARDUINO) && ARDUINO >= 1
 #include <Arduino.h>
 #else
 #include <chrono>
@@ -50,7 +54,9 @@ private:
 // inline（外部リンケージ）: 関数内 static の s_last を全 TU で単一実体にする（C++17）。
 // static inline だと TU ごとに s_last が別になり、複数 TU から呼ぶと相互に矛盾する時刻を返す。
 inline uint64_t getMillis() {
-#if defined(ESP32) || defined(ARDUINO_ARCH_ESP32)
+#if defined(AZARAC_EXTERNAL_CLOCK) && AZARAC_EXTERNAL_CLOCK
+    return azarac_now_ms();
+#elif defined(ESP32) || defined(ARDUINO_ARCH_ESP32)
     // ESP32 は 64 bit の esp_timer を直接使う。32 bit millis() の拡張と違い、
     // 呼び出し間隔が 2^32 ms を超えても折り返しを取りこぼさない。
     return static_cast<uint64_t>(esp_timer_get_time() / 1000);

@@ -66,6 +66,7 @@ azaraC/
 │   ├── stub/avr/             # AVR 分岐検証用 pgmspace.h スタブ
 │   ├── data/                 # 生成フィクスチャ（参照ベクタ JSON、nankai_pages_generated.h、test_realdata_generated.cpp）
 │   └── platformio/           # PlatformIO コンパイル検証プロジェクト
+├── wasm/                     # WebAssembly版（ビルド、JavaScriptラッパー、差分テスト）
 └── library.properties        # Arduinoライブラリ設定
 ```
 

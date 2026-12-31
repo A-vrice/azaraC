@@ -73,6 +73,7 @@ git clone https://github.com/A-vrice/azaraC <PROJECT_DIR>/.pio/libdeps/<TARGET_B
 - [アーキテクチャ](docs/architecture.md)
 - [JSON出力フォーマット（azarashiとの差分）](docs/json-formats.md)
 - [Examples一覧](examples/README.md)
+- [WebAssembly版（ブラウザ・Node.js）](https://github.com/A-vrice/azaraC/tree/main/wasm)
 - [開発者ガイド（ビルド・テストなど）](docs/developer-guide.md)
 
 ## コミュニティ
