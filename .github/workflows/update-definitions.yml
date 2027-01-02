@@ -202,7 +202,7 @@ jobs:
         # 自動でフル CI も走らせたい場合は GitHub App トークン（contents: write / pull-requests: write）を
         # `token:` に渡す。既定の GITHUB_TOKEN では push が CI を起動せず、pull_request も承認待ちになる。
         # pull_request_target は使わない（フォーク由来コードに write トークン/シークレットを渡す pwn-request になる）。
-        uses: peter-evans/create-pull-request@e5b5aa8e18f676760a46ca8f5678522165749f77 # v8
+        uses: peter-evans/create-pull-request@ed93a59139395e0bda6bede05b747788823fdab4 # v8
         with:
           add-paths: |
             .azarashi-version
